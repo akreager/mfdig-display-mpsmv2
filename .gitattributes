@@ -1,0 +1,3 @@
+# Keep vendored OTA snapshots byte-for-byte (their provenance hashes are pinned).
+# Existing upstream/local snapshot trailing spaces are not migration edits.
+lib/MPSMArduinoOTA/** whitespace=-blank-at-eol

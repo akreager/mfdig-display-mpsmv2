@@ -1,0 +1,18 @@
+{
+  "common/controls_v2.hpp": "e89779741a94797ee223c443fcbcafc23e094289b13fad6a44a0df6b1b45486f",
+  "common/extruder_session.hpp": "0a5eda4783d6acdea4ef3352c5f8610807a62b37ff3886cd54246ad8dd1f5ea3",
+  "common/features.hpp": "1777b46f9f2a361c5a1ce2019169b4fc8ac1824c3a6d4c7a4f4cfbd97afab26e",
+  "common/guided_controls.hpp": "43f33bbc3117f00b7442a15df831a3b554c52498379c8dc4af637ebb25c6863a",
+  "common/job_guard.hpp": "e158e996c7b1ddd07675f5eb273193be982ba158ee7c28d2a388b34a8aa52cf4",
+  "common/scoped_busy.hpp": "84c0e797447a4c771add47111e2d6dfc87c16e6a6972c91685b1d4d537ee0cab",
+  "common/thermal_fault.hpp": "c6a1f49d88099bfb0a29ff2f6836db4deb8d3c12e25d2512d10d527de1fed4bb",
+  "common/wire.hpp": "ff2c503251046851656d3539ed206516a526f60c7118465b1113f2e13cc07256",
+  "tools/uart_update.py": "42e39c42cd748d5f6d16dca4e03cea3aa1b43a5bbb89eac01ce1ed5a5d9d2d8c",
+  "tools/ota_update.py": "c9a38a75dd1ea9337052ef57c2810658f34639470cb6a4dc2b0dcdf9cce7deb6",
+  "tools/motion_relay_update.py": "52b4d566d744624a2f275cb5fdbcb158de1ee1474fa422eb429f16c54f69b328",
+  "tools/carrier_arq.py": "7ae8343979f3a0311075aa83ef9d412bfc73b0957b5af228795baf00b26d6025",
+  "tools/carrier_arq_faults.py": "35a0a4322ef6135551f2dda1b7a4ba159c740e45e50edb62aa39580f519ff53e",
+  "tools/usb_rx_evidence.py": "1619465864a181be7410e2108eadb3d4cefbb77badde32fe4ff4b5cd90bb7b45",
+  "tools/capture_guard_status.py": "4e91a53dc6c5e6b1d82b4d7bbfca67176810b3854614a867ab7a0617c8c89599",
+  "tools/stress_carrier_validation.py": "c70938bb8aa9c8d89ee9e8e68def13d154de4fd4a472074dd98fccd77ece8245"
+}

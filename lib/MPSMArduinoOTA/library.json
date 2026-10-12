@@ -1,0 +1,10 @@
+{
+  "name": "MPSMArduinoOTA",
+  "version": "3.1.2-mpsm.1",
+  "description": "Local bounded-transfer fork of ESP8266 ArduinoOTA; MPSM application updates only",
+  "license": "LGPL-2.1-or-later",
+  "frameworks": ["arduino"],
+  "platforms": ["espressif8266"],
+  "dependencies": {"ESP8266WiFi": "*"},
+  "build": {"srcDir": "src"}
+}

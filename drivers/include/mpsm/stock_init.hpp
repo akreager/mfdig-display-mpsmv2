@@ -1,0 +1,53 @@
+// Generated from verified stock call sites by recover_init_trace.py.
+#pragma once
+#include <cstdint>
+namespace mpsm {
+enum class InitKind { Pair, Command, DelayMs };
+struct InitStep { InitKind kind; std::uint8_t first, second; std::uint16_t delay; };
+constexpr InitStep stock_init[] = {
+  {InitKind::Command, 0x00, 0, 0}, // 0x4020e56b
+  {InitKind::Command, 0x01, 0, 0}, // 0x4020e570
+  {InitKind::DelayMs, 0, 0, 100}, // 0x4020e576
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e580
+  {InitKind::Pair, 0x00, 0x00, 0}, // 0x4020e59f
+  {InitKind::Pair, 0x40, 0x80, 0}, // 0x4020e5bd
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e5dc
+  {InitKind::Pair, 0x00, 0x01, 0}, // 0x4020e5fb
+  {InitKind::Pair, 0x40, 0x02, 0}, // 0x4020e619
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e637
+  {InitKind::Pair, 0x00, 0x02, 0}, // 0x4020e656
+  {InitKind::Pair, 0x40, 0x01, 0}, // 0x4020e674
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e692
+  {InitKind::Pair, 0x00, 0x80, 0}, // 0x4020e6b1
+  {InitKind::Pair, 0x40, 0x80, 0}, // 0x4020e6d0
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e6ef
+  {InitKind::Pair, 0x00, 0x81, 0}, // 0x4020e70e
+  {InitKind::Pair, 0x40, 0x02, 0}, // 0x4020e72d
+  {InitKind::Pair, 0x20, 0x3a, 0}, // 0x4020e74b
+  {InitKind::Pair, 0x00, 0x00, 0}, // 0x4020e769
+  {InitKind::Pair, 0x40, 0x66, 0}, // 0x4020e787
+  {InitKind::Pair, 0x20, 0x36, 0}, // 0x4020e7a6
+  {InitKind::Pair, 0x00, 0x00, 0}, // 0x4020e7c4
+  {InitKind::Pair, 0x40, 0xa0, 0}, // 0x4020e7e2
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e801
+  {InitKind::Pair, 0x00, 0x80, 0}, // 0x4020e820
+  {InitKind::Pair, 0x40, 0x00, 0}, // 0x4020e83f
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e85d
+  {InitKind::Pair, 0x00, 0x81, 0}, // 0x4020e87c
+  {InitKind::Pair, 0x40, 0x00, 0}, // 0x4020e89b
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e8b9
+  {InitKind::Pair, 0x00, 0x00, 0}, // 0x4020e8d8
+  {InitKind::Pair, 0x40, 0x00, 0}, // 0x4020e8f6
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e914
+  {InitKind::Pair, 0x00, 0x01, 0}, // 0x4020e933
+  {InitKind::Pair, 0x40, 0x00, 0}, // 0x4020e951
+  {InitKind::Pair, 0x20, 0xff, 0}, // 0x4020e96f
+  {InitKind::Pair, 0x00, 0x02, 0}, // 0x4020e98e
+  {InitKind::Pair, 0x40, 0x00, 0}, // 0x4020e9ac
+  {InitKind::Pair, 0x20, 0xb2, 0}, // 0x4020e9ca
+  {InitKind::Pair, 0x00, 0x82, 0}, // 0x4020e9e9
+  {InitKind::Pair, 0x40, 0x20, 0}, // 0x4020ea09
+  {InitKind::Command, 0x11, 0, 0}, // 0x4020ea22
+  {InitKind::Command, 0x28, 0, 0}, // 0x4020ea27
+};
+} // namespace mpsm

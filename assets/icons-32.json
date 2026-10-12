@@ -1,0 +1,257 @@
+{
+  "format": "1bpp-mask",
+  "width": 32,
+  "height": 32,
+  "rowBytes": 4,
+  "bitOrder": "MSB-first within byte",
+  "iconBytes": 128,
+  "totalBytes": 4352,
+  "backgroundBit": 0,
+  "foregroundBit": 1,
+  "icons": [
+    {
+      "name": "home",
+      "offset": 0,
+      "packedOffset": 0,
+      "packedLength": 95
+    },
+    {
+      "name": "move",
+      "offset": 128,
+      "packedOffset": 95,
+      "packedLength": 107
+    },
+    {
+      "name": "filament",
+      "offset": 256,
+      "packedOffset": 202,
+      "packedLength": 99
+    },
+    {
+      "name": "bed",
+      "offset": 384,
+      "packedOffset": 301,
+      "packedLength": 91
+    },
+    {
+      "name": "folder",
+      "offset": 512,
+      "packedOffset": 392,
+      "packedLength": 77
+    },
+    {
+      "name": "file",
+      "offset": 640,
+      "packedOffset": 469,
+      "packedLength": 99
+    },
+    {
+      "name": "print",
+      "offset": 768,
+      "packedOffset": 568,
+      "packedLength": 99
+    },
+    {
+      "name": "settings",
+      "offset": 896,
+      "packedOffset": 667,
+      "packedLength": 107
+    },
+    {
+      "name": "wifi",
+      "offset": 1024,
+      "packedOffset": 774,
+      "packedLength": 67
+    },
+    {
+      "name": "heat",
+      "offset": 1152,
+      "packedOffset": 841,
+      "packedLength": 86
+    },
+    {
+      "name": "fan",
+      "offset": 1280,
+      "packedOffset": 927,
+      "packedLength": 98
+    },
+    {
+      "name": "probe",
+      "offset": 1408,
+      "packedOffset": 1025,
+      "packedLength": 91
+    },
+    {
+      "name": "offset",
+      "offset": 1536,
+      "packedOffset": 1116,
+      "packedLength": 81
+    },
+    {
+      "name": "calibrate",
+      "offset": 1664,
+      "packedOffset": 1197,
+      "packedLength": 86
+    },
+    {
+      "name": "chip",
+      "offset": 1792,
+      "packedOffset": 1283,
+      "packedLength": 107
+    },
+    {
+      "name": "keyboard",
+      "offset": 1920,
+      "packedOffset": 1390,
+      "packedLength": 73
+    },
+    {
+      "name": "network",
+      "offset": 2048,
+      "packedOffset": 1463,
+      "packedLength": 104
+    },
+    {
+      "name": "lock",
+      "offset": 2176,
+      "packedOffset": 1567,
+      "packedLength": 103
+    },
+    {
+      "name": "theme",
+      "offset": 2304,
+      "packedOffset": 1670,
+      "packedLength": 107
+    },
+    {
+      "name": "sun",
+      "offset": 2432,
+      "packedOffset": 1670,
+      "packedLength": 107
+    },
+    {
+      "name": "moon",
+      "offset": 2560,
+      "packedOffset": 1777,
+      "packedLength": 94
+    },
+    {
+      "name": "info",
+      "offset": 2688,
+      "packedOffset": 1871,
+      "packedLength": 95
+    },
+    {
+      "name": "back",
+      "offset": 2816,
+      "packedOffset": 1966,
+      "packedLength": 74
+    },
+    {
+      "name": "arrow",
+      "offset": 2944,
+      "packedOffset": 2040,
+      "packedLength": 74
+    },
+    {
+      "name": "extrude",
+      "offset": 3072,
+      "packedOffset": 2114,
+      "packedLength": 103
+    },
+    {
+      "name": "retract",
+      "offset": 3200,
+      "packedOffset": 2217,
+      "packedLength": 107
+    },
+    {
+      "name": "trash",
+      "offset": 3328,
+      "packedOffset": 2324,
+      "packedLength": 99
+    },
+    {
+      "name": "reset",
+      "offset": 3456,
+      "packedOffset": 2423,
+      "packedLength": 86
+    },
+    {
+      "name": "save",
+      "offset": 3584,
+      "packedOffset": 2509,
+      "packedLength": 101
+    },
+    {
+      "name": "pause",
+      "offset": 3712,
+      "packedOffset": 2610,
+      "packedLength": 75
+    },
+    {
+      "name": "play",
+      "offset": 3840,
+      "packedOffset": 2685,
+      "packedLength": 82
+    },
+    {
+      "name": "stop",
+      "offset": 3968,
+      "packedOffset": 2767,
+      "packedLength": 77
+    },
+    {
+      "name": "power",
+      "offset": 4096,
+      "packedOffset": 2844,
+      "packedLength": 95
+    },
+    {
+      "name": "check",
+      "offset": 4224,
+      "packedOffset": 2939,
+      "packedLength": 64
+    }
+  ],
+  "palettes": {
+    "dark": {
+      "bg": "#111c27",
+      "rail": "#16222e",
+      "card": "#1b2a38",
+      "card2": "#203242",
+      "line": "#2a3b4b",
+      "text": "#eff5f7",
+      "muted": "#a4b5c4",
+      "quiet": "#71889c",
+      "accent": "#8be4c0",
+      "accentBg": "#24463f",
+      "accentText": "#a8edcf",
+      "warning": "#f0bd87",
+      "red": "#ef9a94",
+      "plot": "#537c76"
+    },
+    "light": {
+      "bg": "#f4f7f7",
+      "rail": "#eaf0f0",
+      "card": "#ffffff",
+      "card2": "#eef3f4",
+      "line": "#d6e0e1",
+      "text": "#20373d",
+      "muted": "#546d76",
+      "quiet": "#728891",
+      "accent": "#16785c",
+      "accentBg": "#d4eee3",
+      "accentText": "#126047",
+      "warning": "#94571b",
+      "red": "#b34444",
+      "plot": "#94bfb0"
+    }
+  },
+  "themeAssetsDuplicated": false,
+  "packedFormat": "PackBits per glyph; shared identical masks",
+  "packedBytes": 3003,
+  "uniqueMasks": 33,
+  "rawSha256": "ac9e7c785ca53fdd6ab016051e8520e5121584fe078e39aee6fc105ef75fa4a7",
+  "packedSha256": "5c68b40f9058db6cfae6de414a9efbfc933e1aca6ffc4f069ae5d9a3eee9e7c9"
+}

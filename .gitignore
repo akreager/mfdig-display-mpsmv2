@@ -1,0 +1,31 @@
+# Build outputs and local toolchains
+.pio/
+.venv/
+.build-tmp/
+build/
+build-*/
+__pycache__/
+*.pyc
+compile_commands.json
+*.log
+*.bin
+*.elf
+*.map
+*.o
+artifacts/
+acquisition/
+# Real device credentials must never enter Git (including firmware containing them).
+app/build_secrets.hpp
+app/web_secrets.hpp
+*.private.*
+*.secrets.*
+.env
+.env.*
+# Host-generated executables / previews
+tests/encoder_tests
+tests/link_tests
+tests/recovery_tests
+tests/wire_tests
+tools/preview_ui
+*.ppm
+.DS_Store

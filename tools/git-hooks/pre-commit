@@ -1,0 +1,4 @@
+#!/bin/sh
+# Optional local guard installed with: git config core.hooksPath tools/git-hooks
+set -eu
+python3 tools/audit_repository.py

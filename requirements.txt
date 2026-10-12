@@ -1,0 +1,4 @@
+platformio==6.2.0
+pyserial==3.5
+# Optional asset regeneration / browser review:
+Pillow>=10,<13
