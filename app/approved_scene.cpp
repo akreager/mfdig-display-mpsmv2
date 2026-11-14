@@ -13,8 +13,8 @@ constexpr unsigned endPrint[]={15,145,230,307,405,465,480,405};
 constexpr std::uint16_t rgb(unsigned hex){return ((hex>>19)&31)<<11|((hex>>10)&63)<<5|((hex>>3)&31);}
 struct Palette {std::uint16_t background,foreground,muted,focus,accent,warning,card,quiet,line,focusText;};
 Palette colors(Theme theme){return theme==Theme::Dark?
-  Palette{rgb(0x111c27),rgb(0xeff5f7),rgb(0xa4b5c4),rgb(0x24463f),rgb(0x8be4c0),rgb(0xf0bd87),rgb(0x1b2a38),rgb(0x71889c),rgb(0x2a3b4b),rgb(0xa8edcf)}:
-  Palette{rgb(0xf4f7f7),rgb(0x20373d),rgb(0x546d76),rgb(0xd4eee3),rgb(0x16785c),rgb(0x94571b),rgb(0xffffff),rgb(0x728891),rgb(0xd6e0e1),rgb(0x126047)};}
+  Palette{rgb(0x111c27),rgb(0xeff5f7),rgb(0xa4b5c4),rgb(0x153c62),rgb(0x39baff),rgb(0xf0bd87),rgb(0x1b2a38),rgb(0x71889c),rgb(0x2a3b4b),rgb(0xb8e4ff)}:
+  Palette{rgb(0xf4f7f7),rgb(0x20373d),rgb(0x546d76),rgb(0xd8edff),rgb(0x0069b4),rgb(0x94571b),rgb(0xffffff),rgb(0x728891),rgb(0xd6e0e1),rgb(0x00518e)};}
 void rounded(std::uint16_t* pixels,unsigned y,int x,int top,int width,int height,int radius,std::uint16_t color){
   if(int(y)<top||int(y)>=top+height)return;
   const int dy=int(y)-top,edge=dy<radius?radius-dy-1:dy>=height-radius?dy-(height-radius):0;
@@ -48,7 +48,7 @@ void text(std::uint16_t* pixels,unsigned y,const char* value,int x,int baseline,
 void centered(std::uint16_t* pixels,unsigned y,const char* value,int middle,int baseline,NativeFont font,std::uint16_t fg,std::uint16_t bg,int max,unsigned scale=2){const unsigned w=width(value,font,scale);text(pixels,y,value,middle-int(std::min(w,unsigned(max)))/2,baseline,font,fg,bg,middle+max/2,scale);}
 void iconRow(std::uint16_t* pixels,unsigned y,const std::uint8_t* icon,int x,int top,unsigned size,std::uint16_t color){if(!icon||int(y)<top||int(y)>=top+int(size))return;const unsigned row=(y-top)*32/size;for(unsigned xx=0;xx<size;++xx){const unsigned col=xx*32/size;if(icon[row*4+col/8]&(128u>>(col%8)))if(x+int(xx)>=26&&x+int(xx)<828)pixels[x+xx]=color;}}
 }
-bool SceneTile::same(const SceneTile& o)const{return icon==o.icon&&style==o.style&&theme==o.theme&&focused==o.focused&&layout==o.layout&&printPage==o.printPage&&page==o.page&&pages==o.pages&&std::memcmp(lines,o.lines,sizeof(lines))==0;}
+bool SceneTile::same(const SceneTile& o)const{return icon==o.icon&&style==o.style&&theme==o.theme&&focused==o.focused&&layout==o.layout&&(layout==TileLayout::Footer||printPage==o.printPage)&&page==o.page&&pages==o.pages&&std::memcmp(lines,o.lines,sizeof(lines))==0;}
 void SceneTile::label(const char* value){std::memset(lines,0,sizeof(lines));layout=TileLayout::Text;if(!value)return;for(unsigned row=0;row<2&&*value;++row){unsigned n=0;while(n<63&&value[n]&&value[n]!='\n')++n;if(n==63&&value[n]){unsigned split=n;while(split&&value[split]!=' ')--split;if(split)n=split;}for(unsigned i=0;i<n;++i){const auto c=std::uint8_t(value[i]);lines[row][i]=(c>=32&&c<=126)||c==176?char(c):'?';}value+=n;while(*value==' '||*value=='\n')++value;}}
 void SceneTile::carousel(const char* left,const char* current,const char* right){std::memset(lines,0,sizeof(lines));layout=TileLayout::Carousel;icon=Icon::None;std::strncpy(lines[0],left,30);std::strncpy(lines[0]+32,right,30);std::strncpy(lines[1],current,63);}
 void SceneTile::preview(const std::uint8_t (&bits)[128]){layout=TileLayout::Preview32;icon=Icon::None;focused=false;std::memcpy(lines,bits,128);}
@@ -99,8 +99,8 @@ void SceneRenderer::invalidate(){std::fill(known_,known_+8,false);active_=repair
 void SceneRenderer::backgroundPainted(Theme theme){invalidate();printPage_=false;for(unsigned i=0;i<8;++i){displayed_[i]=SceneTile{};displayed_[i].theme=theme;displayed_[i].layout=TileLayout::Blank;known_[i]=true;}}
 bool SceneRenderer::paint(SpanSink& sink,const ApprovedScene& desired,unsigned focus){
   if(!pageKnown_){pageKey_=desired.pageKey;pageKnown_=true;}
-  else if(pageKey_!=desired.pageKey){pageKey_=desired.pageKey;erasing_=true;eraseMask_=0xff;}
-  if(!erasing_&&printPage_!=desired.tiles[0].printPage){invalidate();printPage_=desired.tiles[0].printPage;pageKey_=desired.pageKey;pageKnown_=true;}
+  else if(pageKey_!=desired.pageKey){pageKey_=desired.pageKey;erasing_=true;eraseMask_=0x9c;}
+  if(!erasing_&&!active_&&printPage_!=desired.tiles[0].printPage){for(unsigned i:{1u,2u,3u,4u,7u})known_[i]=false;printPage_=desired.tiles[0].printPage;}
   if(!erasing_&&!active_&&known_[5]&&displayed_[5].layout==TileLayout::Confirmation&&desired.tiles[5].layout==TileLayout::Confirmation&&displayed_[5].page!=desired.tiles[5].page){
     bool onlySelection=true;
     for(unsigned i:{2u,3u,4u,7u,5u}){auto old=displayed_[i];old.page=desired.tiles[i].page;if(!known_[i]||!old.same(desired.tiles[i])||displayed_[i].page!=displayed_[5].page||desired.tiles[i].page!=desired.tiles[5].page)onlySelection=false;}
@@ -117,8 +117,8 @@ bool SceneRenderer::paint(SpanSink& sink,const ApprovedScene& desired,unsigned f
   if(!active_){
     int chosen=-1;
     if(erasing_){
-      // Clear departing foreground in every changed band BEFORE drawing any
-      // arriving foreground. Empty Text tiles retain the fixed card skeleton.
+      // Menu changes retire only the departing option bands. Header/footer use
+      // direct changed-pixel updates; an unchanged temperature bar stays intact.
       for(unsigned i=0;i<8;++i)if(eraseMask_&(1u<<i)){
         if(!known_[i]||(printPage_==desired.tiles[0].printPage&&displayed_[i].same(desired.tiles[i]))){eraseMask_&=~(1u<<i);continue;}
         chosen=int(i);break;

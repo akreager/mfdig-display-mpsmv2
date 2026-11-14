@@ -31,5 +31,14 @@ assert(events.receivedCount==received+1);
   assert(client.send("JOB_GUARD","0123456789abcdef0123456789abcdef",6105));assert(client.pending());
   n=ui1::encode(0,"JOB_REKEY","0123456789abcdef0123456789abcdef",line,sizeof(line));io.in.assign(line,n);client.pump(6106);assert(client.pending());
   assert(client.send("JOB_BIND","0123456789abcdef0123456789abcdef,1123456789abcdef0123456789abcdef",6107));assert(client.pending());
-  assert(!client.send("PSTOP_G","1123456789abcdef0123456789abcdef,1",6108));
+   assert(!client.send("PSTOP_G","1123456789abcdef0123456789abcdef,1",6108));
+   // Every negotiated status/config query stays read-only during an outstanding
+   // mutation. Prefixes and save commands must never inherit that classification.
+   for(const auto* verb:{"FEATURES","F_READ","MOTION_CFG","PID_STATUS","MOVE_STATUS","CAL_STATUS"})assert(client.send(verb,"",6109)&&client.pending());
+   assert(!client.send("MOTION_CFG_X","",6109)&&!client.send("SETTINGS_SAVE","1123456789abcdef0123456789abcdef,1",6109));
+   client.pump(9104);assert(!client.pending());io.out.clear();
+   assert(client.send("SETTINGS_SAVE","1123456789abcdef0123456789abcdef,1",9105)&&client.pending());
+   ui1::Packet saveRequest;assert(ui1::decode(io.out.data(),io.out.size()-1,saveRequest));
+   n=ui1::encode(saveRequest.seq,"SETTINGS_RESULT","1123456789abcdef0123456789abcdef,1,3",line,sizeof(line));io.in.assign(line,n);client.pump(9106);assert(client.pending());
+   n=ui1::encode(saveRequest.seq,"ACK","SETTINGS_SAVE",line,sizeof(line));io.in.assign(line,n);client.pump(9107);assert(!client.pending());
  std::cout<<"PASS: query-only startup, correlated actions/listings, read-only rate queries, ownership/timeouts, freshness and no replay.\n";}

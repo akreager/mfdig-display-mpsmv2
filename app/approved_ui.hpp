@@ -34,7 +34,7 @@ public:
   void invalidatePaint() { renderer_.invalidate(); }
   void backgroundPainted(Theme theme){renderer_.backgroundPainted(theme);}
   void observe();
-  void tickWork(std::uint32_t now) { filament_.tick(now);cache_.tick(now);if(page_==NativePage::ECalSetup&&!owner_.calibrationExclusive()&&std::uint32_t(now-lastECalRefresh_)>=1500){if(owner_.requestMotorConfig(now))lastECalRefresh_=now;}if(saved_&&std::uint32_t(now-savedAt_)>=2000)saved_=false; }
+  void tickWork(std::uint32_t now) { filament_.tick(now);cache_.tick(now);if((page_==NativePage::Settings||page_==NativePage::ECalSetup||page_==NativePage::Motors||page_==NativePage::MotorEdit||((owner_.model().features&Ui1Guided::HomeOffset)&&(page_==NativePage::Move||page_==NativePage::Axis||page_==NativePage::Step||page_==NativePage::Leveling||page_==NativePage::Tram))||(page_==NativePage::Confirm&&(accept_==Accept::MotorApply||accept_==Accept::SettingsSave)))&&!owner_.calibrationExclusive()&&std::uint32_t(now-lastECalRefresh_)>=1500){if(owner_.requestMotorConfig(now))lastECalRefresh_=now;}if(owner_.takeSettingsSaved()){saved_=true;savedAt_=owner_.settingsSession().at;}if(saved_&&std::uint32_t(now-savedAt_)>=2000)saved_=false; }
   const PrintCache& printCache()const{return cache_;}
   bool prepareRemoteFile(std::uint32_t index,std::uint32_t generation,std::uint32_t now);
   bool launchRemoteFile(std::uint32_t index,std::uint32_t generation,const char* ticket,std::uint32_t now);
@@ -103,7 +103,7 @@ private:
   std::uint32_t lastECalRefresh_=0;
   char eCalConfirm_[33]{};
   char observedJob_[65]{};
-  enum class Accept : std::uint8_t { None, Stop, Baby, Uart, Ota, DeleteProfile, ResetProfiles, SaveLibrary, LoadingAll, RecoverStorage, RestoreProfiles, MotorApply, PidApply, ECalStart, ECalApply } accept_ = Accept::None;
+  enum class Accept : std::uint8_t { None, Stop, Baby, Uart, Ota, DeleteProfile, ResetProfiles, SaveLibrary, LoadingAll, RecoverStorage, RestoreProfiles, MotorApply, PidApply, ECalStart, ECalApply, SettingsSave } accept_ = Accept::None;
   unsigned count() const;
   unsigned rowsPerPage()const{return page_==NativePage::Print?3:4;}
   void open(NativePage page);

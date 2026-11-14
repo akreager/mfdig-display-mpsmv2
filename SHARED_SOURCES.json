@@ -2,7 +2,7 @@
   "common/controls_v2.hpp": "e89779741a94797ee223c443fcbcafc23e094289b13fad6a44a0df6b1b45486f",
   "common/extruder_session.hpp": "0a5eda4783d6acdea4ef3352c5f8610807a62b37ff3886cd54246ad8dd1f5ea3",
   "common/features.hpp": "1777b46f9f2a361c5a1ce2019169b4fc8ac1824c3a6d4c7a4f4cfbd97afab26e",
-  "common/guided_controls.hpp": "43f33bbc3117f00b7442a15df831a3b554c52498379c8dc4af637ebb25c6863a",
+  "common/guided_controls.hpp": "ca58d1f37b50538eb7de321e5c3ac4379e51ca8b95d0ac3686dcda3d44da394b",
   "common/job_guard.hpp": "e158e996c7b1ddd07675f5eb273193be982ba158ee7c28d2a388b34a8aa52cf4",
   "common/scoped_busy.hpp": "84c0e797447a4c771add47111e2d6dfc87c16e6a6972c91685b1d4d537ee0cab",
   "common/thermal_fault.hpp": "c6a1f49d88099bfb0a29ff2f6836db4deb8d3c12e25d2512d10d527de1fed4bb",

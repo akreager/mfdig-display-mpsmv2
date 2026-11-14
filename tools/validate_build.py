@@ -6,6 +6,7 @@ import importlib.util
 import json
 import subprocess
 import struct
+from elf_function_audit import bounded_function,require_no_calls
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
@@ -35,12 +36,15 @@ for name,expected in [('_FS_start',0x40300000),('_FS_end',0x405fa000)]:
     matches = [l for l in symbols.splitlines() if l.split()[-1] == name]
     assert matches and int(matches[0].split()[0],16)==expected, 'unexpected linker resource boundary '+name
 disassembly = subprocess.check_output([str(objdump),'-d','-C',str(elf)],text=True)
-start = disassembly.find('<mpsm::Esp8266Inputs::encoderIsr(void*)>:')
-assert start>=0
-end = disassembly.find('\n\n',start)
-isr = disassembly[start:end]
+sizes = subprocess.check_output([str(nm), '-C', '-S', str(elf)],text=True)
+sized = next(line for line in sizes.splitlines() if 'Esp8266Inputs::encoderIsr' in line).split()
+isr_size=int(sized[1],16)
+assert address+isr_size<=0x40110000,'encoder ISR extends beyond IRAM'
+# Xtensa literal pools need not have a blank separator after the function.
+# Bound by the ELF symbol, not the next blank line (pool data can decode as call0).
+isr=bounded_function(disassembly,'mpsm::Esp8266Inputs::encoderIsr(void*)',address,isr_size)
 # The handler is intentionally inline-only raw GPIO arithmetic, no flash calls.
-assert 'call0' not in isr and 'callx0' not in isr, 'ISR unexpectedly calls another routine'
+require_no_calls(isr)
 capture=ROOT/'acquisition/live_motion_settings_hostready.json'
 live_ok=False
 if capture.is_file():

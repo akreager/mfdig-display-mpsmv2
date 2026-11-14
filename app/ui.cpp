@@ -22,7 +22,7 @@ void copy(char* out, std::size_t size, const char* in) {
 }
 struct Fields {
   char storage[141]{};
-  char* f[14]{};
+  char* f[16]{};
   unsigned count = 0;
   explicit Fields(const char* value) {
     if (!value) return;
@@ -34,7 +34,7 @@ struct Fields {
     std::memcpy(storage, value, n+1);
     f[count++] = storage;
     for (std::size_t i = 0; i < n; ++i) if (storage[i] == ',') {
-      if (count == 14) { count = 0; return; }
+      if (count == 16) { count = 0; return; }
       storage[i] = 0; f[count++] = storage+i+1;
     }
   }
@@ -104,7 +104,7 @@ bool axis(const char* s, unsigned& index, bool extruder) {
 bool motionVerb(const char* v) { return eq(v,"HOME") || eq(v,"JOG") || eq(v,"TRAM"); }
 bool needsConfirmation(const char* verb, const char* payload) {
   return eq(verb,"HOME") || eq(verb,"TRAM") || eq(verb,"TEMP") ||
-    eq(verb,"MOTOR_SET")||eq(verb,"PSTART") || eq(verb,"PSTOP") || eq(verb,"PSTOP_G") || eq(verb,"PAUSE") || eq(verb,"RESUME") ||
+    eq(verb,"SETTINGS_SAVE")||eq(verb,"MOTOR_SET")||eq(verb,"PSTART") || eq(verb,"PSTOP") || eq(verb,"PSTOP_G") || eq(verb,"PAUSE") || eq(verb,"RESUME") ||
     eq(verb,"CD") || eq(verb,"FAN") ||
     eq(verb,"LOCAL_UART_UPDATE") || eq(verb,"LOCAL_OTA_UPDATE") ||
     (eq(verb,"JOG") && payload && payload[0] == 'E');
@@ -116,10 +116,11 @@ bool UiController::linkFresh(std::uint32_t now) const {
   return model_.capsValid && model_.stateValid && (model_.capabilities & StateCap) &&
     std::uint32_t(now-model_.lastStateAt) < StaleMs;
 }
+bool UiController::idleActionAllowed(std::uint32_t now) const {
+  return !settingsWaiting()&&!calibrationExclusive()&&!motion_.active&&!pidExclusive()&&!extruderExclusive()&&linkFresh(now)&&!pending_&&!motionFeedback_&&model_.state==PrintState::Idle&&!model_.moving;
+}
 bool UiController::maintenanceStateSafe(std::uint32_t now) const {
-  return !calibrationExclusive()&&!motion_.active&&!pidExclusive()&&!extruderExclusive() && linkFresh(now) && !pending_ && !motionFeedback_ &&
-    model_.state == PrintState::Idle && !model_.moving &&
-    model_.hotTarget == 0 && model_.bedTarget == 0;
+  return idleActionAllowed(now)&&model_.hotTarget==0&&model_.bedTarget==0;
 }
 bool UiController::maintenanceAllowed(std::uint32_t now) const {
   return !updating_ && maintenanceStateSafe(now);
@@ -131,6 +132,7 @@ void UiController::setUpdating(bool value) {
   else { invalidateLink(); notice("Maintenance ended; awaiting fresh bridge telemetry"); }
 }
 void UiController::invalidateLink() {
+  if(settingsWaiting())settings_.phase=SettingsPhase::Unknown;
   if(calibrationExclusive()){calibration_.unknown=true;calibration_.phase=CalibrationPhase::Unknown;}
   if(motion_.active)motion_.unknown=true;
   model_.motorsValid=false;if(pidExclusive())pid_.phase=PidPhase::Unknown;
@@ -169,10 +171,16 @@ bool UiController::ingest(const char* verb, const char* payload, std::uint32_t n
     motion_.result=std::uint8_t(result);motion_.lastStatus=now;if(!result)motion_.unknown=true;return true;
   }
   if(eq(verb,"MOTION_CFG")){
-    model_.motorsValid=false;std::uint32_t schema=0,revision=0;float values[12];
-    if(fields.count!=14||!model_.featuresValid||!(model_.features&Ui1Guided::MotionSettings)||!integer(fields.f[0],schema,1)||schema!=1||!integer(fields.f[1],revision,UINT32_MAX)||!revision)return false;
+    model_.motorsValid=model_.homeOffsetValid=false;std::uint32_t schema=0,revision=0;float values[13]{},zmax=0;
+    if(!model_.featuresValid||!(model_.features&Ui1Guided::MotionSettings)||!integer(fields.f[0],schema,2)||!schema||fields.count!=(schema==1?14u:16u)||!integer(fields.f[1],revision,UINT32_MAX)||!revision)return false;
     for(unsigned i=0;i<12;++i)if(!number(fields.f[i+2],values[i],i<4?1.f:i<8?.001f:1.f,i<4?20000.f:i<8?10000.f:1000000.f))return false;
-    std::copy(values,values+12,model_.motors);model_.motorRevision=revision;model_.lastMotorsAt=now;model_.motorsValid=true;return true;
+    if(schema==2&&(!number(fields.f[14],values[12],0,10)||!number(fields.f[15],zmax,.001f,10000)))return false;
+    std::copy(values,values+13,model_.motors);model_.effectiveZmax=zmax;model_.homeOffsetValid=schema==2;model_.motorRevision=revision;model_.lastMotorsAt=now;model_.motorsValid=true;return true;
+  }
+  if(eq(verb,"SETTINGS_RESULT")){
+    std::uint32_t success=0,generation=0;
+    if(!settingsWaiting()||!linkFresh(now)||std::uint32_t(now-settings_.at)>=5000||settings_.replied||fields.count!=3||!eq(fields.f[0],settings_.token)||!integer(fields.f[1],success,1)||!integer(fields.f[2],generation,UINT32_MAX)||(success&&!generation))return false;
+    settings_.replied=true;settings_.success=success!=0;settings_.generation=generation;settingsResolve(now);return true;
   }
   if(eq(verb,"PID_STATUS")){
     std::uint32_t result=0,target=0,cycle=0,lease=0;float p=0,i=0,d=0;
@@ -348,6 +356,7 @@ bool UiController::ingest(const char* verb, const char* payload, std::uint32_t n
   if (eq(verb,"ACK")) {
     if (fields.count != 1 || !pending_ || !eq(fields.f[0],pendingVerb_)) return false;
     pending_ = false;
+    if(eq(pendingVerb_,"SETTINGS_SAVE")){settings_.acknowledged=true;settingsResolve(now);return true;}
     if(calibrationExclusive()&&(eq(pendingVerb_,"CAL_BEGIN")||eq(pendingVerb_,"CAL_END")||eq(pendingVerb_,"MOTOR_SET")))calibration_.acknowledged=true;
     if(motion_.active&&(eq(pendingVerb_,"HOME_T")||eq(pendingVerb_,"MOVE_T")))motion_.acknowledged=true;
     if(!std::strncmp(pendingVerb_,"PID_",4)&&pidExclusive()){pid_.acknowledged=true;pidResolve();}
@@ -372,6 +381,7 @@ bool UiController::ingest(const char* verb, const char* payload, std::uint32_t n
     if(pidExclusive()&&!std::strncmp(pendingVerb_,"PID_",4)){if(eq(pendingVerb_,"PID_START")){pid_.phase=PidPhase::Failed;pid_.leased=false;}else pid_.phase=PidPhase::Unknown;}
     if(motion_.active&&(eq(pendingVerb_,"HOME_T")||eq(pendingVerb_,"MOVE_T"))){motion_.result=4;motion_.acknowledged=true;}
     if(calibrationExclusive()&&pending_){calibration_.failed=true;calibration_.cancel=true;if(eq(pendingVerb_,"CAL_END"))calibration_.unknown=true;}
+    if(settingsWaiting())settings_.phase=SettingsPhase::Failed;
     pending_ = false; listRequested_ = false; pendingDirectory_ = false;
     std::snprintf(message_,sizeof(message_),"%.20s: %.48s",fields.f[0],text); return true;
   }
@@ -390,8 +400,8 @@ bool UiController::submitMutation(const char* verb,const char* payload){
 }
 bool UiController::canStartCalibration(unsigned target,std::uint32_t now)const{
   const std::uint32_t required=Ui1Guided::MotionSettings|Ui1Guided::MotionReceipt|Ui1Guided::CalibrationOwner;
-  return !calibrationExclusive()&&!motion_.active&&!pidExclusive()&&!extruderExclusive()&&!pending_&&!updating_&&!motionFeedback_&&linkFresh(now)&&motorsFresh(now)&&extruderLimitsFresh(now)&&
-    model_.featuresValid&&(model_.features&required)==required&&(model_.capabilities&JogCap)&&(model_.capabilities&TemperatureCap)&&(model_.capabilities&Ui1Controls::RawEJog)&&model_.state==PrintState::Idle&&!model_.moving&&model_.hotTarget==0&&model_.axisMax[2]>=80&&target>0&&target>=model_.minExtrude&&target<=model_.maxHotend&&target<=260&&cappedExtruderSpeed(5,now)>=.1f;
+  return !updating_&&idleActionAllowed(now)&&model_.hotTarget==0&&motorsFresh(now)&&extruderLimitsFresh(now)&&
+    model_.featuresValid&&(model_.features&required)==required&&(model_.capabilities&JogCap)&&(model_.capabilities&TemperatureCap)&&(model_.capabilities&Ui1Controls::RawEJog)&&zTravelMax(now)>=80&&target>0&&target>=model_.minExtrude&&target<=model_.maxHotend&&target<=260&&cappedExtruderSpeed(5,now)>=.1f;
 }
 bool UiController::startCalibration(unsigned target,std::uint32_t now,bool accepted){
   if(!accepted||!canStartCalibration(target,now))return false;
@@ -480,6 +490,7 @@ bool UiController::finishCalibration(std::uint32_t now){
 }
 void UiController::tick(std::uint32_t now) {
   if (updating_) return;
+  if(settingsWaiting()&&(!linkFresh(now)||std::uint32_t(now-settings_.at)>=5000)){settings_.phase=SettingsPhase::Unknown;notice("Save outcome unknown; no replay");}
   if (model_.stateValid && std::uint32_t(now-model_.lastStateAt) >= StaleMs) {
     if(calibrationExclusive()){calibration_.unknown=true;calibration_.phase=CalibrationPhase::Unknown;}
     if(motion_.active)motion_.unknown=true;
@@ -586,15 +597,20 @@ bool UiController::isDirectory(const char* payload) const {
   return false;
 }
 bool UiController::actionAllowed(const char* verb, const char* payload, std::uint32_t now) const {
-  if ((calibrationExclusive()&&!calibrationDispatch_)||motion_.active||pidExclusive()||extruderExclusive() || !linkFresh(now) || pending_ || updating_) return false;
+  if (settingsWaiting()||(calibrationExclusive()&&!calibrationDispatch_)||motion_.active||pidExclusive()||extruderExclusive() || !linkFresh(now) || pending_ || updating_) return false;
   Fields f(payload);
   if (!f.count) return false;
   const auto caps = model_.capabilities;
   const bool idle = model_.state == PrintState::Idle;
   const bool manual = idle && !model_.moving && !motionFeedback_;
+  if(eq(verb,"SETTINGS_SAVE")){
+    std::uint32_t revision=0;return canSaveSettings(now)&&f.count==2&&Ui1Extruder::token(f.f[0])&&integer(f.f[1],revision,UINT32_MAX)&&revision==model_.motorRevision;
+  }
   if(eq(verb,"MOTOR_SET")){
     std::uint32_t revision=0,field=0;float value=0;
-    return manual&&motorsFresh(now)&&f.count==4&&Ui1Extruder::token(f.f[0])&&integer(f.f[1],revision,UINT32_MAX)&&revision==model_.motorRevision&&integer(f.f[2],field,11)&&
+    if(!(manual&&motorsFresh(now)&&f.count==4&&Ui1Extruder::token(f.f[0])&&integer(f.f[1],revision,UINT32_MAX)&&revision==model_.motorRevision&&integer(f.f[2],field,12)))return false;
+    if(field==12)return homeOffsetEditable(now)&&number(f.f[3],value,0,10);
+    return
       number(f.f[3],value,field<4?(field==3?20.f:1.f):field<8?.1f:1.f,field<4?20000.f:model_.motors[field])&&(field<8||value==std::floor(value));
   }
   if(eq(verb,"PSTART_T")){
@@ -627,13 +643,13 @@ bool UiController::actionAllowed(const char* verb, const char* payload, std::uin
       (!(caps & Ui1Controls::Flow) || (caps & Ui1Controls::RawEJog));
     const float target = model_.position[a]+distance;
     const bool trusted = (caps & Ui1Controls::PerAxisJog) ? (model_.homed & (1u << a)) != 0 : model_.homed == 7;
-    return trusted && (a != 2 || std::fabs(distance) <= 5.f) && target >= 0 && target <= model_.axisMax[a];
+    return trusted && (a != 2 || std::fabs(distance) <= 5.f) && target >= 0 && target <= (a==2?zTravelMax(now):model_.axisMax[a]);
   }
   if (eq(verb,"TRAM")) {
     std::uint32_t corner = 0;
     return (caps & TramCap) && manual && model_.homed == 7 && f.count == 1 &&
       integer(f.f[0],corner,3) && model_.axisMax[0] > 30 && model_.axisMax[1] > 30 &&
-      model_.axisMax[2] >= 5.2f && model_.position[2]+5.f <= model_.axisMax[2];
+      zTravelMax(now) >= 5.2f && model_.position[2]+5.f <= zTravelMax(now);
   }
   if (eq(verb,"TEMP")) {
     float target = 0;
@@ -675,7 +691,7 @@ bool UiController::actionAllowed(const char* verb, const char* payload, std::uin
         generation != model_.fileGeneration) return false;
     for (unsigned i = 0; i < model_.fileCount; ++i)
       if (model_.files[i].index == index && model_.files[i].generation == generation)
-        return model_.files[i].directory || (model_.homed == 7&&Ui1Features::gcodeName(model_.files[i].name));
+        return model_.files[i].directory || Ui1Features::gcodeName(model_.files[i].name);
     return false;
   }
   if (!(caps & PrintCap) || f.count != 1 || *f.f[0]) return false;
@@ -687,7 +703,9 @@ bool UiController::actionAllowed(const char* verb, const char* payload, std::uin
 bool UiController::send(const char* verb, const char* payload, std::uint32_t now) {
   if (!actionAllowed(verb,payload,now)) { notice("Disabled: stale, busy, capability or safety gate"); return false; }
   // Parent intercepts local maintenance verbs; they are never sent to Marlin.
-  if (!submitMutation(verb,payload)) { notice("Not sent: transport busy or unavailable"); return false; }
+  if(eq(verb,"SETTINGS_SAVE")){settings_=SettingsSession{};std::memcpy(settings_.token,payload,32);settings_.revision=model_.motorRevision;settings_.at=now;settings_.phase=SettingsPhase::Waiting;}
+  if(eq(verb,"MOTOR_SET"))model_.motorsValid=false; // reacquire actual revision/limits; ACK is not readback
+  if (!submitMutation(verb,payload)) { if(settingsWaiting())settings_.phase=SettingsPhase::Unknown;notice("Not sent: transport busy or unavailable"); return false; }
   if (eq(verb,"LOCAL_UART_UPDATE") || eq(verb,"LOCAL_OTA_UPDATE")) {
     setUpdating(true); return true;
   }
@@ -710,13 +728,13 @@ bool UiController::requestAction(const char* verb, const char* payload, std::uin
 }
 bool UiController::requestApprovedAction(const char* verb, const char* payload,
                                          std::uint32_t now, bool accepted) {
-  if ((eq(verb,"MOTOR_SET")||eq(verb,"PSTOP") || eq(verb,"PSTOP_G") || eq(verb,"LOCAL_UART_UPDATE") || eq(verb,"LOCAL_OTA_UPDATE")) && !accepted) {
+  if ((eq(verb,"SETTINGS_SAVE")||eq(verb,"MOTOR_SET")||eq(verb,"PSTOP") || eq(verb,"PSTOP_G") || eq(verb,"LOCAL_UART_UPDATE") || eq(verb,"LOCAL_OTA_UPDATE")) && !accepted) {
     notice("Explicit confirmation required; nothing sent"); return false;
   }
   return send(verb,payload,now);
 }
 bool UiController::requestFilesPage(std::uint32_t page, std::uint32_t now) {
-  return !calibrationExclusive()&&!motion_.active&&!pidExclusive()&&!extruderExclusive() && page <= 65535 && linkFresh(now) && !pending_ && !updating_ &&
+  return !settingsWaiting()&&!calibrationExclusive()&&!motion_.active&&!pidExclusive()&&!extruderExclusive() && page <= 65535 && linkFresh(now) && !pending_ && !updating_ &&
     (model_.capabilities & SdCap) && list(page,now);
 }
 bool UiController::requestMotionInfo(std::uint32_t now) {
@@ -739,12 +757,30 @@ bool UiController::finishMotionReceipt(std::uint32_t now){if((calibrationExclusi
 }
 bool UiController::motorsFresh(std::uint32_t now)const{return linkFresh(now)&&model_.featuresValid&&(model_.features&Ui1Guided::MotionSettings)&&model_.motorsValid&&std::uint32_t(now-model_.lastMotorsAt)<5000;}
 bool UiController::setMotor(unsigned field,float value,std::uint32_t revision,std::uint32_t now,bool accepted){
-  if(!accepted||field>=12||!std::isfinite(value))return false;
+  if(!accepted||field>=13||!std::isfinite(value))return false;
   char token[33];if(!freshIntent(token))return false;char payload[96];std::snprintf(payload,sizeof(payload),"%s,%lu,%u,%.3f",token,static_cast<unsigned long>(revision),field,double(value));return requestApprovedAction("MOTOR_SET",payload,now,true);
 }
-bool UiController::canStartPid(std::uint32_t now)const{return !calibrationExclusive()&&!motion_.active&&!pidExclusive()&&!extruderExclusive()&&!pending_&&!updating_&&!motionFeedback_&&linkFresh(now)&&model_.featuresValid&&(model_.features&Ui1Guided::PidTune)&&model_.state==PrintState::Idle&&!model_.moving&&model_.hot<=35&&model_.bed<=35&&model_.hotTarget==0&&model_.bedTarget==0;}
+bool UiController::coldIdleAllowed(std::uint32_t now)const{return maintenanceAllowed(now)&&model_.hot>=0&&model_.hot<=35&&model_.bed>=0&&model_.bed<=35;}
+bool UiController::homeOffsetEditable(std::uint32_t now)const{return homeOffsetFresh(now)&&coldIdleAllowed(now);}
+float UiController::zTravelMax(std::uint32_t now)const{
+  if(model_.featuresValid&&(model_.features&Ui1Guided::HomeOffset))return homeOffsetFresh(now)?model_.effectiveZmax:-1;
+  return model_.axisMax[2];
+}
+bool UiController::canSaveSettings(std::uint32_t now)const{return coldIdleAllowed(now)&&motorsFresh(now)&&(model_.features&Ui1Guided::PersistentSettings);}
+bool UiController::saveSettings(std::uint32_t revision,std::uint32_t now,bool accepted){
+  if(!accepted||!canSaveSettings(now)||revision!=model_.motorRevision)return false;
+  char token[33],payload[64];if(!freshIntent(token))return false;
+  std::snprintf(payload,sizeof(payload),"%s,%lu",token,static_cast<unsigned long>(revision));return requestApprovedAction("SETTINGS_SAVE",payload,now,true);
+}
+void UiController::settingsResolve(std::uint32_t now){
+  if(!settingsWaiting()||!settings_.acknowledged||!settings_.replied)return;
+  if(!linkFresh(now)||std::uint32_t(now-settings_.at)>=5000){settings_.phase=SettingsPhase::Unknown;return;}
+  settings_.phase=settings_.success?SettingsPhase::Saved:SettingsPhase::Failed;settings_.at=now;
+  notice(settings_.success?"Saved":"Save failed; retry explicitly");
+}
+bool UiController::canStartPid(std::uint32_t now)const{return coldIdleAllowed(now)&&model_.featuresValid&&(model_.features&Ui1Guided::PidTune);}
 bool UiController::pidSend(const char* verb,const char* payload,PidPhase phase,std::uint32_t now){
-  pid_.phase=phase;pid_.acknowledged=false;pid_.at=now;if(!sink_.submit(verb,payload)){pid_.phase=PidPhase::Unknown;notice("PID outcome unknown; no replay");return false;}copy(pendingVerb_,sizeof(pendingVerb_),verb);pending_=true;pendingAt_=now;return true;
+  pid_.phase=phase;pid_.acknowledged=false;pid_.at=now;if(eq(verb,"PID_APPLY"))model_.motorsValid=false;if(!sink_.submit(verb,payload)){pid_.phase=PidPhase::Unknown;notice("PID outcome unknown; no replay");return false;}copy(pendingVerb_,sizeof(pendingVerb_),verb);pending_=true;pendingAt_=now;return true;
 }
 bool UiController::startPid(bool bed,unsigned target,std::uint32_t now){if(!canStartPid(now)||!target||target>(bed?model_.maxBed:model_.maxHotend)||target>(bed?100u:260u))return false;
   PidSession next;if(!freshIntent(next.token))return false;next.bed=bed;next.target=target;pid_=next;char payload[64];std::snprintf(payload,sizeof(payload),"%s,%c,%u",pid_.token,bed?'B':'E',target);return pidSend("PID_START",payload,PidPhase::Starting,now);
@@ -778,7 +814,7 @@ bool UiController::extruderLimitsFresh(std::uint32_t now) const {
     std::uint32_t(now-model_.lastELimitsAt)<5000;
 }
 bool UiController::canBeginExtruder(std::uint32_t now) const {
-  return (!calibrationExclusive()||calibrationDispatch_)&&!motion_.active&&!pidExclusive()&&!extruderExclusive() && !pending_ && !updating_ && !motionFeedback_ && extruderLimitsFresh(now) &&
+  return !settingsWaiting()&&(!calibrationExclusive()||calibrationDispatch_)&&!motion_.active&&!pidExclusive()&&!extruderExclusive() && !pending_ && !updating_ && !motionFeedback_ && extruderLimitsFresh(now) &&
     (model_.capabilities & Ui1Controls::RawEJog) && model_.state==PrintState::Idle && !model_.moving &&
     model_.hot>=model_.minExtrude && model_.minExtrude<=model_.maxHotend&&cappedExtruderSpeed(model_.maxEFeed,now)>=0.1f;
 }
@@ -831,6 +867,7 @@ bool UiController::acknowledgeExtruder(std::uint32_t now) {
   e_=ESession{}; return true;
 }
 void UiController::transportUncertain(const char* text) {
+  if(settingsWaiting()){settings_.phase=SettingsPhase::Unknown;pending_=false;}
   if(calibrationExclusive()){calibration_.unknown=true;calibration_.phase=CalibrationPhase::Unknown;pending_=false;}
   if(motion_.active){motion_.unknown=true;pending_=false;}
   if(pidExclusive()){pid_.phase=PidPhase::Unknown;pending_=false;}

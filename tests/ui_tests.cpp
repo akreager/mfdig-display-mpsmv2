@@ -331,8 +331,9 @@ void filesAndPrint() {
   CHECK(ui.actionAllowed("PSTART","8,42",100)); CHECK(!ui.actionAllowed("PSTART","999,42",100));
   CHECK(!ui.actionAllowed("PSTART","7",100)); CHECK(!ui.actionAllowed("PSTART","7,43",100));
   CHECK(ui.actionAllowed("PSTART","7,42",100));
-  CHECK(ui.ingest("STATE","0,42,65,200,0,30,0,30,40,10,0,1,0",100));
-  CHECK(!ui.actionAllowed("PSTART","7,42",100)); CHECK(ui.actionAllowed("PSTART","8,42",100));
+  CHECK(ui.ingest("STATE","0,42,65,20,0,21,0,0,0,0,0,0,0",100));
+  CHECK(ui.actionAllowed("PSTART","7,42",100)); CHECK(ui.actionAllowed("PSTART","8,42",100)); // File owns its startup heating/homing sequence.
+  CHECK(!ui.actionAllowed("JOG","E,1",100)&&!ui.actionAllowed("JOG","Z,1",100)); // Actual cold/unhomed motion stays protected.
   CHECK(ui.ingest("STATE",idle,100));
   ui.onEncoder(3,Click,100); CHECK(ui.screen() == Screen::Confirm); CHECK(ui.confirm(true,100));
   CHECK(sink.sent.back().verb == "PSTART" && sink.sent.back().payload == "7,42");

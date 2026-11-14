@@ -37,7 +37,7 @@ bool ApprovedUi::launchRemoteFile(std::uint32_t index,std::uint32_t generation,c
   if(!remotePreflightValid(now)||page_==NativePage::Files||page_==NativePage::FileReview||page_==NativePage::Preview||!ticket||!Ui1Extruder::token(ticket)||cache_.state()!=PrintCache::State::Ready||cache_.file().index!=index||cache_.file().generation!=generation||std::strcmp(cache_.ticket(),ticket))return false;
   const bool sent=cache_.launch(now);if(sent)remotePreflight_=false;return sent;
 }
-bool ApprovedUi::profileEditing() const { return !owner_.updating()&&!owner_.pending()&&!owner_.calibrationExclusive()&&!owner_.motionSession().active&&!owner_.pidExclusive()&&!owner_.extruderExclusive()&&!active(owner_.model()); }
+bool ApprovedUi::profileEditing() const { return !owner_.settingsWaiting()&&!owner_.updating()&&!owner_.pending()&&!owner_.calibrationExclusive()&&!owner_.motionSession().active&&!owner_.pidExclusive()&&!owner_.extruderExclusive()&&!active(owner_.model()); }
 bool ApprovedUi::storageSafe(std::uint32_t now)const{return profileEditing()&&owner_.linkFresh(now)&&owner_.model().state==PrintState::Idle&&!owner_.model().moving;}
 void ApprovedUi::saveResult(bool success,std::uint32_t now) {
   if(success){saved_=true;savedAt_=now;ramOnly_=false;owner_.setStatusText("Saved");}
@@ -104,7 +104,7 @@ unsigned ApprovedUi::count() const {
     case NativePage::Home: return 6;
     case NativePage::Filament: return 5;
     case NativePage::Preheat: return 5;
-    case NativePage::Settings: return 7;
+    case NativePage::Settings: return 8;
     case NativePage::Appearance: return 3;
     case NativePage::Print: return 9;
     case NativePage::Files: return 6+owner_.model().fileCount;
@@ -112,7 +112,7 @@ unsigned ApprovedUi::count() const {
     case NativePage::ProfileStorage:return 5;
     case NativePage::FileReview:return 4;
     case NativePage::Calibration:return 4;
-    case NativePage::Motors:return 14;
+    case NativePage::Motors:return 15;
     case NativePage::PidMenu:return 3;
     case NativePage::PidSetup:return 4;
     case NativePage::PidRun:return 3;
@@ -122,7 +122,7 @@ unsigned ApprovedUi::count() const {
     case NativePage::FilamentSettings: return 5;
     case NativePage::ActiveFilament: return 4;
     case NativePage::Leveling: return 4;
-    case NativePage::Tram: return 5;
+    case NativePage::Tram: return 6;
     case NativePage::LoadMenu: return 3;
     case NativePage::LoadingSettings: return 7;
     case NativePage::ProfileManager: return 7;
@@ -150,6 +150,7 @@ void ApprovedUi::prompt(Accept action) {
   if(action==Accept::PidApply)std::strcpy(pidConfirm_,owner_.pidSession().token);
   if(action==Accept::ECalStart)eCalConfirmTarget_=eCalTarget_;
   if(action==Accept::ECalApply)std::strcpy(eCalConfirm_,owner_.calibrationSession().token);
+  if(action==Accept::SettingsSave)motorRevision_=owner_.model().motorRevision;
 }
 void ApprovedUi::back(std::uint32_t now) {
   switch (page_) {
@@ -251,8 +252,8 @@ void ApprovedUi::describe(unsigned index, SceneTile& tile, std::uint32_t now) co
           index == 4 || (index == 1 ? owner_.actionAllowed("TEMP_PAIR","0,0",now) : owner_.actionAllowed("TEMP",index == 2 ? "E,0" : "B,0",now)));
       break;
     case NativePage::Settings:
-      text(tile,index==0?"Filament Settings":index==1?"Wi-Fi Setup":index==2?"Appearance":index==3?"Firmware Info":index==4?"Maintenance":index==5?"Calibration":"Back",
-           index==0?Icon::Filament:index==1?Icon::Wifi:index==2?Icon::Theme:index==3?Icon::Info:index==4?Icon::Lock:index==5?Icon::Settings:Icon::Back,index!=1||(network_&&!owner_.updating()));break;
+      text(tile,index==0?"Filament Settings":index==1?"Wi-Fi Setup":index==2?"Appearance":index==3?"Firmware Info":index==4?"Maintenance":index==5?"Calibration":index==6?"Save Settings":"Back",
+           index==0?Icon::Filament:index==1?Icon::Wifi:index==2?Icon::Theme:index==3?Icon::Info:index==4?Icon::Lock:index==5?Icon::Settings:index==6?Icon::Save:Icon::Back,index==6?owner_.canSaveSettings(now):index!=1||(network_&&!owner_.updating()));break;
     case NativePage::Appearance:text(tile,index==0?(theme_==Theme::Dark?"Theme: Dark":"Theme: Light"):index==1?"Save Appearance":"Back",index==0?Icon::Theme:index==1?Icon::Save:Icon::Back,index!=1||(storage()&&storageSafe(now)));break;
     case NativePage::Print:
       if (index == 0) text(tile,m.state == PrintState::Paused ? "Resume Print" : "Pause Print",Icon::Print,owner_.actionAllowed(m.state == PrintState::Paused ? "RESUME" : "PAUSE","",now));
@@ -287,12 +288,13 @@ void ApprovedUi::describe(unsigned index, SceneTile& tile, std::uint32_t now) co
     case NativePage::ECalMeasure:std::snprintf(label,sizeof(label),"%.2f mm remaining\nClick Calculate",double(eCalRemaining_)/100);text(tile,label,Icon::Filament);break;
     case NativePage::ECalMeasureMenu:text(tile,index==0?"Calculate":index==1?"Edit Measurement":"Cancel Guide",index==2?Icon::Back:Icon::Filament);break;
     case NativePage::ECalResult:
-      text(tile,index==0?"Apply E Steps (RAM)":index==1?"Edit Measurement":"Cancel / Finish",index==0?Icon::Save:Icon::Back,index!=0||owner_.calibrationSession().phase==CalibrationPhase::Proposal);break;
+      text(tile,index==0?"Apply E Steps (unsaved)":index==1?"Edit Measurement":"Cancel / Finish",index==0?Icon::Save:Icon::Back,index!=0||owner_.calibrationSession().phase==CalibrationPhase::Proposal);break;
     case NativePage::Motors:
       if(index<12){static const char* const groups[]={"Steps/mm","Max mm/s","Accel mm/s2"};if(owner_.motorsFresh(now))std::snprintf(label,sizeof(label),"%s %s\n%.3f",axes[index%4],groups[index/4],double(m.motors[index]));else std::snprintf(label,sizeof(label),"%s %s\nActual unknown",axes[index%4],groups[index/4]);text(tile,label,Icon::Settings,owner_.motorsFresh(now)&&storageSafe(now));}
-      else text(tile,index==12?"Refresh Actual Values":"Back",index==12?Icon::Info:Icon::Back,index==13||!owner_.pending());
+      else if(index==12){if(owner_.homeOffsetFresh(now))std::snprintf(label,sizeof(label),"Z Print-zero\n+%.3f mm physical",double(m.motors[12]));else std::snprintf(label,sizeof(label),"Z Print-zero\nActual unsupported / unknown");text(tile,label,Icon::Offset,owner_.homeOffsetEditable(now));}
+      else text(tile,index==13?"Refresh Actual Values":"Back",index==13?Icon::Info:Icon::Back,index==14||!owner_.pending());
       break;
-    case NativePage::MotorEdit:std::snprintf(label,sizeof(label),"%s %.3f\nClick: apply (RAM)",axes[motorField_%4],double(motorDraft_));text(tile,label,Icon::Settings,owner_.motorsFresh(now)&&storageSafe(now));break;
+    case NativePage::MotorEdit:std::snprintf(label,sizeof(label),"%s %.3f\nClick: apply (unsaved)",motorField_==12?"Z Print-zero +mm":axes[motorField_%4],double(motorDraft_));text(tile,label,Icon::Settings,owner_.motorsFresh(now)&&storageSafe(now)&&motorRevision_==m.motorRevision&&(motorField_!=12||owner_.homeOffsetEditable(now)));break;
     case NativePage::PidMenu:text(tile,index==0?"Hotend PID":index==1?"Bed PID":"Back",index==2?Icon::Back:Icon::Heat);break;
     case NativePage::PidSetup:
       if(index==0){std::snprintf(label,sizeof(label),"Target %u C",pidTarget_);text(tile,label,Icon::Heat);}
@@ -302,6 +304,7 @@ void ApprovedUi::describe(unsigned index, SceneTile& tile, std::uint32_t now) co
     case NativePage::PidRun:text(tile,index==0?"Apply Measured PID":index==1?"Abort / Discard":"Back / Finish",index==0?Icon::Save:Icon::Back,index==2||(!owner_.pending()&&(index!=0||owner_.pidSession().phase==PidPhase::Ready)));break;
     case NativePage::Confirm:
       text(tile,index == 0 ? "Cancel" : accept_ == Accept::Stop ? "Confirm Stop" : (accept_ == Accept::Baby||accept_==Accept::ECalStart) ? "Accept risk" : "Confirm Changes",index == 0 ? Icon::Back : Icon::Lock,index == 0 || (confirmedEpoch_ == epoch_&&
+        (accept_!=Accept::SettingsSave||(owner_.canSaveSettings(now)&&motorRevision_==m.motorRevision))&&
         ((accept_!=Accept::RecoverStorage&&accept_!=Accept::RestoreProfiles)||(store_&&storageSafe(now)&&store_->recovery().inspection==storageConfirm_.inspection&&library_.revision()==libraryConfirm_))));break;
     case NativePage::Files:
       if (index < 3) text(tile,index == 0 ? "Refresh" : index == 1 ? "Previous page" : "Next page",Icon::Folder,
@@ -335,10 +338,11 @@ void ApprovedUi::describe(unsigned index, SceneTile& tile, std::uint32_t now) co
     case NativePage::Leveling:
       text(tile,index == 0 ? "Home Axes" : index == 1 ? "Screw Tramming" : index == 2 ? "Auto Bed Leveling" : "Back",index == 0 ? Icon::Home : index == 1 ? Icon::Bed : index == 2 ? Icon::Probe : Icon::Back,index != 2 && (index != 1 || (m.capabilities & TramCap))); break;
     case NativePage::Tram:
-      if (index < 4) {
+      if(index==0)text(tile,"Home All Axes",Icon::Home,owner_.actionAllowed("HOME","A",now));
+      else if (index < 5) {
         static const char* const corners[] = {"Front Left","Front Right","Rear Right","Rear Left"};
-        std::snprintf(payload,sizeof(payload),"%u",index);
-        text(tile,corners[index],Icon::Bed,owner_.actionAllowed("TRAM",payload,now));
+        std::snprintf(payload,sizeof(payload),"%u",index-1);
+        text(tile,corners[index-1],Icon::Bed,owner_.actionAllowed("TRAM",payload,now));
       } else text(tile,"Back",Icon::Back);
       break;
     case NativePage::LoadMenu:
@@ -364,7 +368,7 @@ void ApprovedUi::describe(unsigned index, SceneTile& tile, std::uint32_t now) co
       break;
     case NativePage::ProfilePreheat:
       if(index<2){std::snprintf(label,sizeof(label),"%s %d C",index?"Bed":"Nozzle",index?preheatBed_:preheatHot_);text(tile,label,Icon::Heat,profileEditing());}
-      else text(tile,index==2?(storage()?"Save Settings":"Apply RAM Settings"):"Back",index==3?Icon::Back:Icon::Save,index==3||profileEditing());
+      else text(tile,index==2?(storage()?"Save Settings":"Apply (unsaved)"):"Back",index==3?Icon::Back:Icon::Save,index==3||profileEditing());
       break;
     case NativePage::ProfileTemperature:
       std::snprintf(label,sizeof(label),"%s %d C\nClick: set draft",profileHeaterBed_?"Bed":"Nozzle",profileHeaterBed_?preheatBed_:preheatHot_);text(tile,label,Icon::Heat,profileEditing());break;
@@ -411,7 +415,7 @@ void ApprovedUi::activate(std::uint32_t now) {
   switch (page_) {
     case NativePage::Main:
       if (selected_ == 0) { open(NativePage::Files); owner_.requestFilesPage(0,now); }
-      else open(selected_ == 1 ? NativePage::Prepare : NativePage::Settings);
+      else {open(selected_ == 1 ? NativePage::Prepare : NativePage::Settings);if(page_==NativePage::Settings)owner_.requestMotorConfig(now);}
       return;
     case NativePage::Prepare:
       if (selected_ < 3) open(selected_ == 0 ? NativePage::Move : selected_ == 1 ? NativePage::Filament : NativePage::Leveling); else back(now); return;
@@ -445,6 +449,7 @@ void ApprovedUi::activate(std::uint32_t now) {
       else if (selected_ == 3) open(NativePage::Info);
       else if (selected_ == 4) open(NativePage::Maintenance);
       else if(selected_==5)open(NativePage::Calibration);
+      else if(selected_==6)prompt(Accept::SettingsSave);
       else back(now);
       return;
     case NativePage::Appearance:if(selected_==0)theme_=theme_==Theme::Dark?Theme::Light:Theme::Dark;else if(selected_==1&&store_){const bool dirtyProfiles=ramOnly_;saveResult(Appearance::save(*store_,theme_==Theme::Dark),now);ramOnly_=dirtyProfiles;}else back(now);return;
@@ -474,6 +479,7 @@ void ApprovedUi::activate(std::uint32_t now) {
         if(strong?owner_.guardedZAllowed(now)&&guardEpoch_==owner_.jobGuard().epoch&&!std::strcmp(guardConfirm_,owner_.jobGuard().nonce):owner_.actionAllowed("BABYSTEP","Z,0.01",now))open(NativePage::Baby);}
       else if (action == Accept::Uart || action == Accept::Ota) send(action == Accept::Uart ? "LOCAL_UART_UPDATE" : "LOCAL_OTA_UPDATE","",now,true);
       else if(action==Accept::MotorApply){if(storageSafe(now)&&owner_.motorsFresh(now)&&owner_.model().motorRevision==motorRevision_&&owner_.setMotor(motorField_,motorDraft_,motorRevision_,now,true)){open(NativePage::Motors);selected_=motorField_;}}
+      else if(action==Accept::SettingsSave){saved_=false;owner_.saveSettings(motorRevision_,now,true);}
       else if(action==Accept::PidApply){if(!std::strcmp(pidConfirm_,owner_.pidSession().token))owner_.applyPid(now,true);}
       else if(action==Accept::ECalStart){if(eCalTarget_==eCalConfirmTarget_&&owner_.startCalibration(eCalConfirmTarget_,now,true)){eCalRemaining_=2000;open(NativePage::ECalRun);}}
       else if(action==Accept::ECalApply){if(!std::strcmp(eCalConfirm_,owner_.calibrationSession().token)&&owner_.calibrationApply(now,true))open(NativePage::ECalRun);}
@@ -514,8 +520,8 @@ void ApprovedUi::activate(std::uint32_t now) {
       else back(now);
       return;
     case NativePage::Motors:
-      if(selected_<12){motorField_=selected_;motorDraft_=m.motors[selected_];motorRevision_=m.motorRevision;open(NativePage::MotorEdit);}
-      else if(selected_==12)owner_.requestMotorConfig(now);else back(now);
+      if(selected_<13){motorField_=selected_;motorDraft_=m.motors[selected_];motorRevision_=m.motorRevision;open(NativePage::MotorEdit);}
+      else if(selected_==13)owner_.requestMotorConfig(now);else back(now);
       return;
     case NativePage::MotorEdit:prompt(Accept::MotorApply);return;
     case NativePage::PidMenu:if(selected_<2){pidBed_=selected_==1;pidTarget_=pidBed_?profile.bed:profile.hot;open(NativePage::PidSetup);}else back(now);return;
@@ -567,7 +573,7 @@ void ApprovedUi::activate(std::uint32_t now) {
       else if (selected_ == 1) open(NativePage::Tram);
       else back(now);
       return;
-    case NativePage::Tram: if (selected_ < 4) { std::snprintf(payload,sizeof(payload),"%u",selected_); send("TRAM",payload,now); } else back(now); return;
+    case NativePage::Tram: if(selected_==0)send("HOME","A",now);else if (selected_ < 5) { std::snprintf(payload,sizeof(payload),"%u",selected_-1); send("TRAM",payload,now); } else back(now); return;
     case NativePage::LoadMenu:
       if (selected_==0 && owner_.extruderExclusive()) open(NativePage::FilamentRun);
       else if (selected_<2) {
@@ -694,7 +700,7 @@ void ApprovedUi::input(int delta, std::uint8_t buttons, std::uint32_t now) {
     for (unsigned i = 0; i < n; ++i)
       stepTenths_[axis_] = std::max(1,std::min(200,stepTenths_[axis_]+(delta > 0 ? (stepTenths_[axis_] >= 10 ? 10 : 1) : (stepTenths_[axis_] > 10 ? -10 : -1))));
   } else if (page_ == NativePage::Temperature) target_ = bounded(target_,delta,0,int(heater_ ? std::min(100.f,owner_.model().maxBed) : std::min(260.f,owner_.model().maxHotend)));
-  else if(page_==NativePage::MotorEdit){const float minimum=motorField_<4?(motorField_==3?20.f:1.f):motorField_<8?.1f:1.f;const float maximum=motorField_<4?20000.f:owner_.model().motors[motorField_];motorDraft_=std::max(minimum,std::min(maximum,motorDraft_+float(delta)*(motorField_<8?.1f:1.f)));}
+  else if(page_==NativePage::MotorEdit){const float minimum=motorField_==12?0.f:motorField_<4?(motorField_==3?20.f:1.f):motorField_<8?.1f:1.f;const float maximum=motorField_==12?10.f:motorField_<4?20000.f:owner_.model().motors[motorField_];motorDraft_=std::max(minimum,std::min(maximum,motorDraft_+float(delta)*(motorField_==12?.01f:motorField_<8?.1f:1.f)));}
   else if(page_==NativePage::PidTarget)pidTarget_=unsigned(bounded(int(pidTarget_),delta,1,int(pidBed_?std::min(100.f,owner_.model().maxBed):std::min(260.f,owner_.model().maxHotend))));
   else if(page_==NativePage::ECalTarget)eCalTarget_=unsigned(bounded(int(eCalTarget_),delta,int(owner_.model().minExtrude),int(std::min(260.f,owner_.model().maxHotend))));
   else if(page_==NativePage::ECalMeasure)eCalRemaining_=bounded(eCalRemaining_,delta,0,12000);
@@ -725,7 +731,7 @@ ApprovedScene ApprovedUi::scene(std::uint32_t now) const {
   const unsigned perPage=rowsPerPage(),first = selected_/perPage*perPage;
   // Keyboard/carousel controls are one semantic panel, not menu viewports.
   // Crossing control index4 must not retire/redraw the unrelated title/footer.
-  scene.pageKey=std::uint16_t(unsigned(page_)*256+(page_==NativePage::NameEntry?0:selected_/perPage));
+  scene.pageKey=std::uint16_t(page_); // menu identity, not the scrolled option viewport
   for (unsigned i = 0; i < perPage && first+i < count(); ++i) {
     auto& tile = scene.tiles[i==3?7:2+i]; describe(first+i,tile,now);
     tile.focused = first+i == selected_;
@@ -737,21 +743,23 @@ ApprovedScene ApprovedUi::scene(std::uint32_t now) const {
   if (!owner_.linkFresh(now)) scene.tiles[5].style = TileStyle::Warning;
   if (page_ == NativePage::Confirm && accept_ == Accept::Baby) scene.tiles[5].label("Moves Z immediately\nCancel or accept risk");
   if(page_==NativePage::Confirm&&accept_==Accept::ECalStart){scene.tiles[1].label("Automatic E0 procedure");scene.tiles[5].label("Heat, home XYZ, lift Z80\nThen mark and extrude100");scene.tiles[5].style=TileStyle::Warning;}
-  if(page_==NativePage::Confirm&&accept_==Accept::ECalApply)scene.tiles[5].label("Apply measured E steps\nRAM only; no Saved claim");
+  if(page_==NativePage::Confirm&&accept_==Accept::ECalApply)scene.tiles[5].label("Apply measured E steps\nUnsaved; use Save Settings");
   if(page_==NativePage::ECalSetup)scene.tiles[5].label("Home XYZ / Z80 / E100\nInlet-reference mark120mm");
   if(page_==NativePage::ECalMeasure||page_==NativePage::ECalMeasureMenu)scene.tiles[5].label("Same inlet reference\nHold2s: calculate/edit/cancel");
   if(page_==NativePage::ECalResult){const auto& c=owner_.calibrationSession();std::snprintf(footer,sizeof(footer),"Old %.3f -> %.3f steps/mm\nUser measurement, not pulses",double(c.oldSteps),double(c.proposal));scene.tiles[5].label(footer);}
   if(page_==NativePage::ECalRun){const auto& c=owner_.calibrationSession();const char* status=c.phase==CalibrationPhase::Acquiring?"Acquiring Ownership":c.phase==CalibrationPhase::Heating?"Heating":c.phase==CalibrationPhase::Homing?"Homing XYZ":c.phase==CalibrationPhase::Lifting?"Lifting to Z80":c.phase==CalibrationPhase::Mark?"Mark120mm at Inlet":c.phase==CalibrationPhase::Extruding?"Extruding100mm":c.phase==CalibrationPhase::Measure?"Enter Remaining mm":c.phase==CalibrationPhase::Proposal?"Review E Steps":c.phase==CalibrationPhase::Applied?"Applied (RAM)":c.phase==CalibrationPhase::Failed?"Discarded / Failed":c.phase==CalibrationPhase::Unknown?"Outcome Unknown":c.phase==CalibrationPhase::Complete?"Guide Closed":"Cooling / Closing";scene.tiles[1].label(status);if(c.phase==CalibrationPhase::Extruding){std::snprintf(footer,sizeof(footer),"%.1f /100mm emitted\nNot measured filament travel",double(c.completed));scene.tiles[5].label(footer);}}
-  if(page_==NativePage::Confirm&&(accept_==Accept::MotorApply||accept_==Accept::PidApply))scene.tiles[5].label("Apply to running firmware\nNo persistent save support");
+  if(page_==NativePage::Confirm&&(accept_==Accept::MotorApply||accept_==Accept::PidApply))scene.tiles[5].label("Apply to running firmware\nUnsaved; use Save Settings");
+  if(page_==NativePage::Confirm&&accept_==Accept::SettingsSave)scene.tiles[5].label("Save all Marlin settings\nNo job / targets / positions");
   if(page_==NativePage::PidSetup)scene.tiles[5].label(owner_.canStartPid(now)?"Both readings <=35 C\nReady; explicit Start":"Cool both readings <=35 C\nTargets must be off");
   if(page_==NativePage::Motors)scene.tiles[5].label(owner_.motorsFresh(now)?"Reported firmware settings\nLimit increases disabled":"Actual settings unavailable\nRefresh; no guessed values");
+  if(page_==NativePage::MotorEdit&&motorField_==12)scene.tiles[5].label("Physical print-zero 0..10mm\nM206 Z=-value; survives home");
   if(page_==NativePage::PidRun){const auto& p=owner_.pidSession();const char* status=p.phase==PidPhase::Ready?"Measured Results":p.phase==PidPhase::Unknown?"Outcome Unknown":p.phase==PidPhase::Failed?"Failed":p.phase==PidPhase::Cancelled?"Cancelled":p.phase==PidPhase::Applied?"Applied (RAM)":"Tuning / Closing";scene.tiles[1].label(status);std::snprintf(footer,sizeof(footer),"Cycle %u  P %.3f\nI %.3f  D %.3f",unsigned(p.cycle),double(p.p),double(p.i),double(p.d));scene.tiles[5].label(footer);}
   if(page_==NativePage::Confirm&&accept_==Accept::RecoverStorage)scene.tiles[5].label("Finish verified commit\nNo erase; RAM unchanged");
   if(page_==NativePage::Confirm&&accept_==Accept::RestoreProfiles)scene.tiles[5].label("Replace RAM profiles\nUnsaved RAM edits lost");
   if(page_==NativePage::ProfileStorage)scene.tiles[5].label("Sectors 1016 / 1017 only\nUnknown data preserved");
   if (page_ == NativePage::Info) scene.tiles[5].label(m.infoValid ? m.motionRevision : "Awaiting Marlin INFO");
   if (page_ == NativePage::Tram) {
-    std::snprintf(footer,sizeof(footer),"X %.1f Y %.1f Z %.2f\n%s",double(m.position[0]),double(m.position[1]),double(m.position[2]),m.moving || owner_.pending() ? "Wait for completion" : "Lift 5 / Paper Z0.20");
+    std::snprintf(footer,sizeof(footer),"X %.1f Y %.1f Z %.2f\n%s",double(m.position[0]),double(m.position[1]),double(m.position[2]),m.moving || owner_.pending() ? "Wait for completion" : m.homed!=7?"Home All Axes before tramming":"Lift 5 / Paper Z0.20");
     scene.tiles[5].label(footer);
   }
   if (page_ == NativePage::Rate) {
@@ -778,7 +786,7 @@ ApprovedScene ApprovedUi::scene(std::uint32_t now) const {
     std::snprintf(footer,sizeof(footer),"Reported %.1f/%.1f mm\n%.3f -> %s mm/s",double(filament_.completed()),double(filament_.total()),double(filament_.requestedSpeed()),effective);
     scene.tiles[5].label(footer);
   }
-  if(saved_&&std::uint32_t(now-savedAt_)<2000)scene.tiles[1].label("Saved");
+  if(saved_&&std::uint32_t(now-savedAt_)<2000&&owner_.linkFresh(now)&&m.state!=PrintState::Fault)scene.tiles[1].label("Saved");
   if(page_==NativePage::NameEntry){
     const auto phase=entry_.phase();const char* label=entryTarget_==EntryTarget::Profile?"Name":entryTarget_==EntryTarget::Ssid?"SSID":entryTarget_==EntryTarget::Password?"Password":"DNS";
     char shown[64];entry_.displayed(shown);const char* value=*shown?shown:"(empty)";
@@ -822,7 +830,7 @@ ApprovedScene ApprovedUi::scene(std::uint32_t now) const {
     for(unsigned index:{2u,3u,4u,7u,5u})scene.tiles[index].number(value,unit,hint,mode);
   }
   if(page_==NativePage::Print){std::snprintf(heading,sizeof(heading),"Print - %u%%",unsigned(m.progress));if(cache_.active(now)&&cache_.selected().seconds)std::snprintf(subtitle,sizeof(subtitle),"ETA ~%lum",static_cast<unsigned long>((cache_.remaining(now)+59)/60));else std::strcpy(subtitle,"ETA unavailable");}
-  const char* status=!owner_.linkFresh(now)?"Offline":m.state==PrintState::Fault?"Fault":owner_.calibrationExclusive()?"E0 tune":owner_.pidExclusive()?"PID tune":filament_.active()?"Filament":m.state==PrintState::Paused?"Paused":m.state==PrintState::Printing?"Printing":owner_.pending()?"Waiting":"Ready";
+  const char* status=!owner_.linkFresh(now)?"Offline":m.state==PrintState::Fault?"Fault":owner_.calibrationExclusive()?"E0 tune":owner_.pidExclusive()?"PID tune":filament_.active()?"Filament":m.state==PrintState::Paused?"Paused":m.state==PrintState::Printing?"Printing":owner_.settingsWaiting()?"Saving":owner_.settingsSession().phase==SettingsPhase::Unknown?"Save unknown":owner_.settingsSession().phase==SettingsPhase::Failed?"Save failed":owner_.pending()?"Waiting":"Ready";
    if(network_&&page_>=NativePage::WifiHome&&page_<=NativePage::WebAccess)status=network_->state()==NetworkManager::State::Connected?"Connected":network_->state()==NetworkManager::State::Connecting?"Connecting":network_->state()==NetworkManager::State::Scanning?"Scanning":network_->state()==NetworkManager::State::Failed?"Failed":"Wi-Fi off";
     scene.tiles[1].header(heading,status,page_==NativePage::Main||page_==NativePage::Print?Icon::Print:Icon::Back,page_==NativePage::NameEntry?0:selected_/perPage,page_==NativePage::NameEntry?1:(count()+perPage-1)/perPage,subtitle);
   for(auto& tile:scene.tiles)tile.printPage=page_==NativePage::Print;

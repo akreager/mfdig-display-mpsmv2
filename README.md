@@ -1,5 +1,14 @@
 # MPSM display firmware
 
+> **INCOMPLETE · EXPERIMENTAL · UNDER TESTING — NOT A PRODUCTION RELEASE**
+> Source builds and host tests do not establish safe heating, motion or printing.
+> Features and firmware pairings remain unfinished; do not infer persistent-save,
+> physical ROM-DFU, or new-image deployment success from a compiled prototype.
+
+Start with [TESTING_STATUS.md](TESTING_STATUS.md). Companions:
+[Marlin port](https://github.com/Gadorach/MPSM-Marlin) ·
+[bootloader](https://github.com/Gadorach/MPSM-Bootloader).
+
 Native LCD/encoder UI and bounded authenticated web UI for the original ESP8266
 display (26 MHz crystal, 4 MiB flash), paired with the custom Marlin UI1 motion
 firmware. Drivers, protocol headers, generated font/icon/web assets and host
@@ -75,9 +84,9 @@ blocks heating/mechanical tests. A successful build is not full qualification.
 
 Do not publish private headers, credential JSON, frozen binaries, chip captures or
 hardware-session reports. `.gitignore` excludes them; retained evidence lives in
-the external archive. Third-party notices are preserved. Original application
-code has not been assigned a new license by this migration; read
-[LICENSING.md](LICENSING.md) before public distribution.
+the private local archive. Original application code is licensed
+**GPL-3.0-or-later**; third-party licenses/notices remain unchanged. Read
+[LICENSING.md](LICENSING.md) and [LICENSE](LICENSE).
 
 The optional pre-commit guard is enabled locally via
 `git config core.hooksPath tools/git-hooks`; manually run

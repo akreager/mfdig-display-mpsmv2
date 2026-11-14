@@ -1,6 +1,7 @@
 #include "app/approved_ui.hpp"
 #include "app/filament_journal.hpp"
 #include "app/boot_splash.hpp"
+#include "app/native_font.hpp"
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
@@ -18,10 +19,12 @@ struct Memory final : SpanSink {
   unsigned writes = 0, pixelsWritten = 0;
   bool exact = false, failOnce = false;
   std::vector<unsigned> rowsWritten;
+  struct Span {unsigned x,y,count;};std::vector<Span> spans;
   bool write(unsigned x, unsigned y, unsigned count, const std::uint16_t* data) override {
     CHECK(count && x+count <= 854 && y < 480);
     ++writes;
     rowsWritten.push_back(y);
+    spans.push_back({x,y,count});
     for (unsigned i = 0; i < count; ++i) {
       if (exact) CHECK(pixels[y*854+x+i] != data[i]);
       pixels[y*854+x+i] = data[i]; ++pixelsWritten;
@@ -112,6 +115,45 @@ void pageTransitionTests(){
   renderer.invalidate();std::fill(memory.pixels.begin(),memory.pixels.end(),0x10e4);renderer.backgroundPainted(Theme::Dark);ApprovedScene splash;splash.pageKey=0xffff;for(auto& tile:splash.tiles)tile.layout=TileLayout::Blank;splash.tiles[1].header("MPSM","Starting",Icon::Print,0,0);const auto before=memory.pixelsWritten;memory.rowsWritten.clear();drain(renderer,memory,splash);CHECK(memory.pixelsWritten-before<854*70);for(auto y:memory.rowsWritten)CHECK(y>=15&&y<85);compare(memory,splash);drain(renderer,memory,old);compare(memory,old);
 }
 void temperatureCellTests(){SceneTile first,second;first.footer("004/000\xB0" "C","016/000\xB0" "C","PLA");second.footer("016/200\xB0" "C","099/100\xB0" "C","PLA");std::uint16_t a[854],b[854];std::uint8_t mask[128]{};for(unsigned y=405;y<465;++y){SceneRenderer::raster(first,5,y,mask,a);SceneRenderer::raster(second,5,y,mask,b);for(unsigned x=0;x<854;++x){const bool hot=(x>=78&&x<138)||(x>=158&&x<218),bed=(x>=348&&x<408)||(x>=428&&x<488);if(!hot&&!bed)CHECK(a[x]==b[x]);}}}
+void bluePalette(){
+  const auto rgb=[](unsigned hex){return std::uint16_t(((hex>>19)&31)<<11|((hex>>10)&63)<<5|((hex>>3)&31));};
+  for(auto theme:{Theme::Dark,Theme::Light}){
+    SceneTile tile;tile.theme=theme;tile.focused=true;tile.label("Focus");std::uint16_t line[854];std::uint8_t mask[128]{};
+    const auto accent=rgb(theme==Theme::Dark?0x39baff:0x0069b4),focus=rgb(theme==Theme::Dark?0x153c62:0xd8edff),textColor=rgb(theme==Theme::Dark?0xb8e4ff:0x00518e);
+    SceneRenderer::raster(tile,2,91,mask,line);CHECK(line[427]==accent);
+    tile.footer("020/000\xB0" "C","021/000\xB0" "C","PLA");SceneRenderer::raster(tile,5,420,mask,line);CHECK(line[703]==focus);
+    unsigned ink=0;for(unsigned y=425;y<455;++y){SceneRenderer::raster(tile,5,y,mask,line);for(unsigned x=620;x<790;++x)ink+=line[x]==textColor;}CHECK(ink>0);
+    tile.label("Warning");tile.style=TileStyle::Warning;const auto amber=rgb(theme==Theme::Dark?0xf0bd87:0x94571b);ink=0;for(unsigned y=410;y<460;++y){SceneRenderer::raster(tile,5,y,mask,line);for(auto pixel:line)ink+=pixel==amber;}CHECK(ink>0&&amber!=accent);
+  }
+}
+void losslessFont(){
+  CHECK(NativeFontDecodedBytes==25369&&sizeof(NativeGlyph)==7);
+  std::uint64_t pixels=14695981039346656037ull,metrics=pixels;
+  const auto add=[](std::uint64_t& hash,unsigned byte){hash=(hash^byte)*1099511628211ull;};
+  for(unsigned i=0;i<NativeFontDecodedBytes;++i)add(pixels,nativeFontByte(i));
+  for(unsigned face=0;face<3;++face)for(unsigned n=0;n<96;++n){const auto g=nativeGlyph(NativeFont(face),n==95?176:n+32);for(auto byte:{unsigned(g.offset&255),unsigned(g.offset>>8),unsigned(g.width),unsigned(g.height),unsigned(std::uint8_t(g.x)),unsigned(std::uint8_t(g.y)),unsigned(g.advance)})add(metrics,byte);CHECK(unsigned(g.offset)+((unsigned(g.width)+3)/4)*g.height<=NativeFontDecodedBytes);}
+  CHECK(pixels==0x250a1a26c9889746ull&&metrics==0xcdda9747980ec089ull);
+  CHECK(nativeFontByte(NativeFontDecodedBytes)==0);
+}
+void persistentChrome(){
+  SceneRenderer renderer;Memory memory;ApprovedScene scene;scene.pageKey=1;
+  scene.tiles[1].header("Motors","Ready",Icon::Back,0,4);
+  scene.tiles[5].footer("020/000\xB0" "C","021/000\xB0" "C","PLA");
+  for(unsigned i:{2u,3u,4u,7u})scene.tiles[i].label("Old option");
+  scene.tiles[2].focused=true;
+  drain(renderer,memory,scene);memory.spans.clear();
+  for(unsigned i:{2u,3u,4u,7u})scene.tiles[i].label("New viewport");
+  scene.tiles[1].page=1;
+  drain(renderer,memory,scene);compare(memory,scene);
+  for(const auto& span:memory.spans){CHECK(span.y<405);if(span.y<85)CHECK(span.x>=500);}
+  memory.spans.clear();scene.pageKey=2;scene.tiles[1].header("Prepare","Ready",Icon::Back,0,1);
+  for(unsigned i:{2u,3u,4u,7u})scene.tiles[i].label("Different menu");
+  drain(renderer,memory,scene);compare(memory,scene);for(const auto& span:memory.spans)CHECK(span.y<405);
+  memory.spans.clear();scene.pageKey=3;for(auto& tile:scene.tiles)tile.printPage=true;
+  drain(renderer,memory,scene);compare(memory,scene);for(const auto& span:memory.spans)CHECK(span.y<405);
+  memory.spans.clear();scene.pageKey=4;for(auto& tile:scene.tiles)tile.printPage=false;
+  drain(renderer,memory,scene);compare(memory,scene);for(const auto& span:memory.spans)CHECK(span.y<405);
+}
 struct Sink final : ActionSink {
   struct Request { std::string verb,payload; };
   std::vector<Request> sent;
@@ -226,7 +268,7 @@ void presetsRatesAndLeveling() {
   CHECK(ui.page()==NativePage::FilamentSettings);
   CHECK(sink.sent.empty() && owner.model().hotTarget == 0); // RAM selection never heats/saves
   ui.input(4,Click,100); CHECK(ui.page() == NativePage::Settings);
-  ui.input(6,Click,100); CHECK(ui.page() == NativePage::Main); // Calibration precedes final Back
+  ui.input(7,Click,100); CHECK(ui.page() == NativePage::Main); // Calibration and Save precede final Back
   ui.input(1,Click,100); ui.input(1,Click,100); ui.input(1,Click,100);
   CHECK(ui.page() == NativePage::Preheat);
   ui.input(0,Click,100); CHECK(sink.sent.empty()); // old bridge: no paired fallback
@@ -239,7 +281,7 @@ void presetsRatesAndLeveling() {
   ui.input(3,Click,102); CHECK(ui.page() == NativePage::Prepare);
   ui.input(1,Click,102); CHECK(ui.page() == NativePage::Leveling);
   ui.input(1,Click,102); CHECK(ui.page() == NativePage::Tram);
-  ui.input(0,Click,102); CHECK(sink.sent.back().verb == "TRAM" && sink.sent.back().payload == "0");
+  ui.input(1,Click,102); CHECK(sink.sent.back().verb == "TRAM" && sink.sent.back().payload == "0");
   CHECK(owner.model().position[2] == 10); CHECK(owner.ingest("ACK","TRAM",103));
   const auto accepted = sink.sent.size(); ui.input(1,Click,103); CHECK(sink.sent.size() == accepted);
   CHECK(owner.ingest("STATE","0,0,0,200,0,30,0,15,15,5,15,7,1",104));
@@ -255,6 +297,18 @@ void presetsRatesAndLeveling() {
   ui.input(INT_MAX,NoEvent,108); ui.input(0,Click,108);
   CHECK(sink.sent.back().verb == "FLOW" && sink.sent.back().payload == "200");
   CHECK(owner.model().flowPercent == 110);
+}
+void tramHomeOffer(){
+  Sink sink;UiController owner(sink);ApprovedUi ui(owner);ready(owner);
+  CHECK(owner.ingest("STATE","0,0,0,20,0,21,0,0,0,0,0,0,0",100));
+  ui.input(1,Click,100);ui.input(2,Click,100);ui.input(1,Click,100);CHECK(ui.page()==NativePage::Tram);
+  auto scene=ui.scene(100);CHECK(std::string(scene.tiles[2].lines[0])=="Home All Axes"&&scene.tiles[2].style!=TileStyle::Disabled);
+  CHECK(scene.tiles[3].style==TileStyle::Disabled&&std::string(scene.tiles[5].lines[1]).find("Home All")!=std::string::npos);
+  ui.input(0,Click,100);CHECK(sink.sent.back().verb=="HOME"&&sink.sent.back().payload=="A");
+  CHECK(owner.ingest("ACK","HOME",101));CHECK(owner.ingest("STATE","0,0,0,20,0,21,0,0,0,0,0,7,1",102));
+  CHECK(ui.scene(102).tiles[3].style==TileStyle::Disabled);const auto count=sink.sent.size();ui.tickWork(102);CHECK(sink.sent.size()==count);
+  CHECK(owner.ingest("STATE","0,0,0,20,0,21,0,0,0,0,0,7,0",103));CHECK(ui.scene(103).tiles[3].style!=TileStyle::Disabled);
+  ui.input(1,Click,103);CHECK(sink.sent.back().verb=="TRAM"&&sink.sent.back().payload=="0");
 }
 void shortHoldReleaseAndStepIsolation() {
   Sink sink; UiController owner(sink); ApprovedUi ui(owner); ready(owner);
@@ -383,6 +437,6 @@ void dynamicPasswordMask(){
 }
 int main() {
   visibleStartupSplash();dynamicPasswordMask();
-  rendererTests();pageTransitionTests();temperatureCellTests(); navigationTests(); babyAndEpochTests(); controlsV2Tests(); presetsRatesAndLeveling(); shortHoldReleaseAndStepIsolation(); buttonIntentDoesNotMigrate(); nativeFilamentRoute(); nativeSavedAndEntry();nativeStorageRecovery();appearancePersistence();passwordVisibility();confirmationOutlineOrder();
+  losslessFont();rendererTests();pageTransitionTests();temperatureCellTests();bluePalette();persistentChrome(); navigationTests(); babyAndEpochTests(); controlsV2Tests(); presetsRatesAndLeveling();tramHomeOffer(); shortHoldReleaseAndStepIsolation(); buttonIntentDoesNotMigrate(); nativeFilamentRoute(); nativeSavedAndEntry();nativeStorageRecovery();appearancePersistence();passwordVisibility();confirmationOutlineOrder();
   std::cout << "PASS native scene exact RGB565 diff/inset/no-framebuffer/repair/latest-band/icons; approved root, routine actions, 2s hold, Stop acceptance and ACK-not-completion. Hardware NOT tested.\n";
 }

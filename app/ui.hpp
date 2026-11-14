@@ -67,9 +67,9 @@ struct Model {
   std::uint32_t lastELimitsAt = 0;
   bool featuresValid=false;
   std::uint32_t features=0;
-  float motors[12]{};
+  float motors[13]{},effectiveZmax=0;
   std::uint32_t motorRevision=0,lastMotorsAt=0;
-  bool motorsValid=false;
+  bool motorsValid=false,homeOffsetValid=false;
 };
 struct FileChunk {
   char token[33]{};
@@ -91,6 +91,13 @@ struct MotionSession {
   std::uint8_t result=0;
   bool active=false,acknowledged=false,unknown=false;
   std::uint32_t started=0,lastStatus=0,completedAt=0;
+};
+enum class SettingsPhase : std::uint8_t { Idle, Waiting, Saved, Failed, Unknown };
+struct SettingsSession {
+  char token[33]{};
+  SettingsPhase phase=SettingsPhase::Idle;
+  std::uint32_t revision=0,at=0,generation=0;
+  bool acknowledged=false,replied=false,success=false;
 };
 enum class CalibrationPhase : std::uint8_t { Idle, Acquiring, Heating, Homing, Lifting, Mark, Extruding, Cooling, Measure, Proposal, Applying, Applied, Closing, Complete, Failed, Unknown };
 struct CalibrationSession {
@@ -175,6 +182,15 @@ public:
   bool requestMotorConfig(std::uint32_t now);
   bool motorsFresh(std::uint32_t now)const;
   bool setMotor(unsigned field,float value,std::uint32_t revision,std::uint32_t now,bool accepted);
+  bool homeOffsetFresh(std::uint32_t now)const{return motorsFresh(now)&&model_.homeOffsetValid&&(model_.features&Ui1Guided::HomeOffset);}
+  bool coldIdleAllowed(std::uint32_t now)const;
+  bool homeOffsetEditable(std::uint32_t now)const;
+  float zTravelMax(std::uint32_t now)const;
+  bool settingsWaiting()const{return settings_.phase==SettingsPhase::Waiting;}
+  const SettingsSession& settingsSession()const{return settings_;}
+  bool canSaveSettings(std::uint32_t now)const;
+  bool saveSettings(std::uint32_t revision,std::uint32_t now,bool accepted);
+  bool takeSettingsSaved(){if(settings_.phase!=SettingsPhase::Saved)return false;settings_.phase=SettingsPhase::Idle;return true;}
   const PidSession& pidSession()const{return pid_;}
   bool pidExclusive()const{return pid_.phase!=PidPhase::Idle;}
   bool canStartPid(std::uint32_t now)const;
@@ -236,6 +252,7 @@ private:
   PidSession pid_{};
   MotionSession motion_{};
   CalibrationSession calibration_{};
+  SettingsSession settings_{};
   bool calibrationDispatch_=false;
   std::uint32_t lastCalibrationQuery_=0,lastCalibrationMotor_=0;
   std::uint32_t lastMotionQuery_=0;
@@ -266,6 +283,7 @@ private:
   bool send(const char* verb, const char* payload, std::uint32_t now);
   bool query(const char* verb, const char* payload);
   bool submitMutation(const char* verb,const char* payload);
+  bool idleActionAllowed(std::uint32_t now)const;
   void calibrationTick(std::uint32_t now);
   bool list(std::uint32_t page, std::uint32_t now);
   bool isDirectory(const char* payload) const;
@@ -280,5 +298,6 @@ private:
   void eResolve();
   bool pidSend(const char* verb,const char* payload,PidPhase phase,std::uint32_t now);
   void pidResolve();
+  void settingsResolve(std::uint32_t now);
 };
 } // namespace mpsm_ui

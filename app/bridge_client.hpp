@@ -51,10 +51,10 @@ class BridgeClient {
     else if(known_ && std::uint32_t(now-queryAt_)>=500u){queryAt_=now;send("STATE","",now);}
   }
   bool send(const char* verb,const char* payload,std::uint32_t now) {
-    const bool query=!std::strcmp(verb,"HELLO") || !std::strcmp(verb,"INFO") ||
-                     !std::strcmp(verb,"STATE") || !std::strcmp(verb,"LIST") ||
-                       !std::strcmp(verb,"JOB") || !std::strcmp(verb,"FANS") || !std::strcmp(verb,"RATES") ||
-                         !std::strcmp(verb,"E_LIMITS") || !std::strcmp(verb,"E_STATUS") || !std::strcmp(verb,"JOB_GUARD") || !std::strcmp(verb,"JOB_BIND") || !std::strcmp(verb,"FEATURES") || !std::strcmp(verb,"F_READ") || !std::strcmp(verb,"MOTION_CFG") || !std::strcmp(verb,"PID_STATUS") || !std::strcmp(verb,"MOVE_STATUS") || !std::strcmp(verb,"CAL_STATUS");
+    // Exact read-only verbs only; SETTINGS_SAVE remains an unreplayed mutation.
+    static const char queries[]="HELLO\0INFO\0STATE\0LIST\0JOB\0FANS\0RATES\0E_LIMITS\0E_STATUS\0JOB_GUARD\0JOB_BIND\0FEATURES\0F_READ\0MOTION_CFG\0PID_STATUS\0MOVE_STATUS\0CAL_STATUS\0";
+    bool query=false;
+    for(const char* name=queries;*name;name+=std::strlen(name)+1)if(!std::strcmp(verb,name)){query=true;break;}
     if(suspended_ || (!query && pending_))return false;
     char output[ui1::max_line]; const std::uint16_t seq=next();
     const auto size=ui1::encode(seq,verb,payload,output,sizeof(output)); if(!size)return false;
