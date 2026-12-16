@@ -7,11 +7,11 @@ using namespace mpsm_ui;
 using namespace mpsm_ui::native_text;
 using mpsm::Display;
 
-constexpr auto bg = Display::rgb565(10, 23, 35);
-constexpr auto card = Display::rgb565(25, 46, 62);
-constexpr auto ink = Display::rgb565(242, 247, 251);
-constexpr auto muted = Display::rgb565(171, 198, 213);
-constexpr auto mint = Display::rgb565(62, 230, 185);
+constexpr auto bg = Display::rgb565(32, 40, 56);
+constexpr auto card = Display::rgb565(51, 64, 85);
+constexpr auto ink = Display::rgb565(245, 245, 255);
+constexpr auto muted = Display::rgb565(193, 202, 223);
+constexpr auto violet = Display::rgb565(184, 96, 255);
 constexpr auto amber = Display::rgb565(255, 188, 85);
 constexpr auto coral = Display::rgb565(255, 113, 96);
 
@@ -20,13 +20,13 @@ void Renderer::raster(const Screen& s, unsigned y, uint16_t* p) {
     const auto& j = s.job;
     const bool fault = j.state == State::Fault;
     const bool lit = j.state == State::Capturing || j.state == State::Paused;
-    const auto accent = fault ? coral : j.state == State::Paused ? amber : mint;
+    const auto accent = fault ? coral : j.state == State::Paused ? amber : violet;
     char buf[40];
     if (y < 80) {
         // Fiche grid with one exposed frame.
         if (y >= 25 && y < 61 && (y - 25) % 13 < 10)
             for (int i = 0; i < 3; ++i)
-                std::fill_n(p + 28 + i*13, 10, i == 2 && y < 38 ? ink : mint);
+                std::fill_n(p + 28 + i*13, 10, i == 2 && y < 38 ? ink : violet);
         text(p,y,"MFDIG / DEMO",82,55,NativeFont::Small,ink,bg,390);
         const bool stale = s.source == Source::Stale;
         const char* source = stale ? "STALE  /  UART SIM" :
@@ -70,9 +70,9 @@ void Renderer::raster(const Screen& s, unsigned y, uint16_t* p) {
         for (int i = 0; i < 3; ++i) {
             int x = 26 + i*271;
             bool focus = i == s.selection;
-            std::fill_n(p+x,260,focus ? mint : card);
+            std::fill_n(p+x,260,focus ? violet : card);
             if (y >= 350 && y < 412) std::fill_n(p+x+2,256,bg);
-            centered(p,y,actions[i],x+130,392,NativeFont::Small,focus ? mint : ink,bg,250);
+            centered(p,y,actions[i],x+130,392,NativeFont::Small,focus ? violet : ink,bg,250);
         }
     } else {
         centered(p,y,"Turn to select    /    Press to activate",427,455,
