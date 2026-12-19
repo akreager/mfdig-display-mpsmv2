@@ -125,3 +125,15 @@ panel without a knob hold or EN cycle. It is not the approved panel image.
     watchdog has not fired after about 12 s, it prints `MFDIG RST <A|B> T` and
     falls back to the ROM reset vector. The tool shows these lines and waits
     20 s for a HELLO from a new boot.
+- **t2 bench result, 2026-12-19:** **hands-free flashing works with method B.**
+  - A full `flash --method ram` wrote and verified the image, reset by the
+    watchdog (`rst cause:4, boot mode:(3,0)` about 8 s after load-ram) and came
+    back with a new boot ID. Nobody touched the knob or EN.
+  - B passed with and without the stub, and it recovered a panel left in the
+    loader without an EN cycle.
+  - A passes only with `--rom-only`. After the stub has run, its exit enters a
+    ROM loader of its own, and run-user-code never reaches the panel's loop. Use B.
+  - The `MFDIG RST` marker is not seen, because esptool still owns the port
+    when it is sent. The ROM banner shows the reset cause instead.
+  - Installing t2 itself still needed one EN cycle, because t1's loader was the
+    one running.
