@@ -75,7 +75,7 @@ Protocol, field and timing details are in the supervisor handoff
 
 ## Loader-test branch (`claude/hw15-panel-loader-test`)
 
-A test fork of this target, firmware label `hw15p-ldr-t1`, for flashing the
+A test fork of this target, firmware labels `hw15p-ldr-t1` and `hw15p-ldr-t2`, for flashing the
 panel without a knob hold or EN cycle. It is not the approved panel image.
 
 - **`LDR seq pb=<this boot> k=FLASH`** (Pi → panel) asks for a reboot into the
@@ -104,3 +104,24 @@ panel without a knob hold or EN cycle. It is not the approved panel image.
   - **The return to the application does not.** esptool's stub ignored run-user-code. ROM run-user-code left the stub, but the application never spoke at 115200, 74880 or 177231 baud. esptool's watchdog reset is unsupported on the ESP8266.
   - **After software entry esptool reports a 40 MHz crystal** instead of 26 MHz: the core's download mode keeps the running chip's clock setup instead of doing a real reset.
   - Until the return is fixed, each flash ends with a manual EN cycle with the knob released. A stuck panel is safe in the loader, and a normal power-on starts the flashed image.
+- **Return fix under test, `hw15p-ldr-t2`.** The cause on t1: the core calls the
+  ROM flash boot from a half-reset chip after "run user code", and it hangs. t2
+  enters the loader through its own copy of the core's entry
+  (`app/mfdig/panel_rom_loader.cpp`). Only the exit differs: both methods end in
+  a true chip reset by the hardware watchdog (`app/mfdig/panel_hw_reset.h`),
+  which re-reads the boot straps, so the application boots with the knob
+  released.
+  - **A, `--method rom`:** the tool leaves the stub for the ROM loader
+    (`--after no-reset`), then asks for ROM run-user-code
+    (`--no-stub --after soft-reset`). The panel's loader loop sees no entry
+    point and resets the chip. A stub that returns sends the loop back into the
+    ROM loader.
+  - **B, `--method ram --reset-sha256 HEX`:** the same stub exit, then
+    `esptool --no-stub load-ram panel_reset.bin`. That 1,120-byte IRAM program at
+    0x4010b014, below the stub and above the application's IRAM, does the same
+    reset. Build it with `python3 tools/panel_reset/build.py`.
+  - `--rom-only` never loads the stub, for `probe` and `return`.
+  - The reset code prints `MFDIG RST <A|B> W` when it arms the watchdog. If the
+    watchdog has not fired after about 12 s, it prints `MFDIG RST <A|B> T` and
+    falls back to the ROM reset vector. The tool shows these lines and waits
+    20 s for a HELLO from a new boot.

@@ -2,14 +2,20 @@
 """HW1.5 panel loader tool for the isolated Pi 2 bench. Loader-test branch only.
 
 Puts a running panel into the ESP8266 ROM serial loader with the LDR frame,
-then probes or flashes it with esptool and returns it to its application with a
-software reset. No knob hold or EN cycle is needed while the installed panel
-firmware understands LDR (hw15p-ldr-t1 and later from this branch).
+then probes or flashes it with esptool and returns it to its application by a
+true chip reset (the hardware watchdog). No knob hold or EN cycle is needed while
+the installed panel firmware understands LDR (hw15p-ldr-t1 and later from this
+branch); the return needs hw15p-ldr-t2 or later.
+
+Return methods (--method), both after leaving the esptool stub for the ROM loader:
+    rom  esptool's ROM "run user code"; the panel firmware resets the chip (A)
+    ram  esptool load-ram of panel_reset.bin, which resets the chip (B)
+--rom-only skips the stub entirely (probe and return only).
 
 It is a separate bench tool, not part of the supervisor or its bridge. Stop the
 bridge first: the tool needs the UART to itself and refuses if anything holds it.
 
-    panel_loader.py probe
+    panel_loader.py probe [--method rom|ram] [--rom-only]
         Enter the loader, read the chip and flash ID, return to the application
         and confirm a fresh HELLO from a new panel boot. Writes nothing.
     panel_loader.py flash IMAGE --sha256 HEX [--expect-fw LABEL]
@@ -42,6 +48,8 @@ FLASH_ID = ("Manufacturer: ef", "Device: 4016")
 ESPTOOL = [str(Path(sys.executable).with_name("esptool")), "--chip", "esp8266", "--port", PORT,
            "--baud", str(BAUD), "--before", "no-reset"]
 KEEP = ["--flash-mode", "keep", "--flash-size", "keep", "--flash-freq", "keep"]
+RESET_BIN = Path(__file__).with_name("panel_reset.bin")
+RETURN_WAIT = 20  # the hardware watchdog fires near 8 s; the reset code gives up at about 12 s
 FRAME = re.compile(rb"([A-Z][A-Z0-9]{0,5}) (\d{1,5})((?: [^ ]+)*) \*([0-9A-F]{4})")
 
 
@@ -105,17 +113,27 @@ def preflight():
     print(power(), flush=True)
 
 
-def listen(seconds, want):
-    """Read 115200 for up to `seconds` until want(type, fields) returns a value."""
+def listen(seconds, want, show_text=False):
+    """Read 115200 for up to `seconds` until want(type, fields) returns a value.
+    show_text prints other readable lines once, such as the reset markers."""
     with serial.Serial(PORT, BAUD, timeout=0.1, exclusive=True) as uart:
-        buf, end = b"", time.monotonic() + seconds
+        buf, end, start, shown = b"", time.monotonic() + seconds, time.monotonic(), 0
         while time.monotonic() < end:
             buf += uart.read(256)
             for kind, fields in frames(buf):
                 hit = want(kind, fields)
                 if hit:
                     return hit
-            buf = buf[buf.rfind(b"\n") + 1:] if b"\n" in buf else buf[-256:]
+            if b"\n" in buf:
+                lines, buf = buf.rsplit(b"\n", 1)
+                for line in lines.split(b"\n"):
+                    text = line.strip(b"\r").decode("ascii", "replace")
+                    if show_text and shown < 40 and text and not FRAME.fullmatch(line.strip(b"\r")):
+                        readable = sum(c.isprintable() and c != "\ufffd" for c in text) / len(text) > 0.9
+                        print(f"[{time.monotonic() - start:5.1f} s] " + (text if readable else f"<{len(text)} unreadable bytes>"), flush=True)
+                        shown += 1
+            else:
+                buf = buf[-256:]
     return None
 
 
@@ -147,17 +165,31 @@ def check_flash_id(out):
         raise Stop("unexpected chip or flash ID")
 
 
-def back_to_app(old):
-    stage("return to application")
-    out = run(ESPTOOL + ["--after", "soft-reset", "flash-id"], "soft reset")
-    check_flash_id(out)
+def back_to_app(old, method, rom_only):
+    if not rom_only:
+        stage("leave the stub for the ROM loader")
+        run(ESPTOOL + ["--after", "no-reset", "chip-id"], "stub exit")
+        time.sleep(0.3)
+    if method == "rom":
+        stage("return A: ROM run-user-code, firmware watchdog reset")
+        run(ESPTOOL + ["--no-stub", "--after", "soft-reset", "chip-id"], "ROM run-user-code")
+    else:
+        stage("return B: load-ram panel_reset.bin")
+        run(ESPTOOL + ["--no-stub", "load-ram", str(RESET_BIN)], "load-ram")
     stage("application HELLO")
     want = lambda k, f: f if k == "HELLO" and f.get("pb") and f["pb"] != (old or {}).get("pb") else None
-    hello = listen(6, want)
+    hello = listen(RETURN_WAIT, want, show_text=True)
     if not hello:
-        raise Stop("no HELLO from a new panel boot within 6 s; the panel may still be in the loader")
+        raise Stop(f"no HELLO from a new panel boot within {RETURN_WAIT} s; the panel may still be in the loader")
     print(f"application running: pb={hello['pb']} fw={hello.get('fw', '?')}", flush=True)
     return hello
+
+
+def check_reset_bin(sha):
+    data = RESET_BIN.read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha.lower() or data[0] != 0xE9 or len(data) > 4096:
+        raise Stop(f"{RESET_BIN} does not match --reset-sha256")
+    print(f"reset program {RESET_BIN}: {len(data)} bytes, SHA-256 OK", flush=True)
 
 
 def check_image(path, sha):
@@ -177,20 +209,31 @@ def main():
     parser.add_argument("image", nargs="?")
     parser.add_argument("--sha256")
     parser.add_argument("--expect-fw")
+    parser.add_argument("--method", choices=("rom", "ram"), default="rom")
+    parser.add_argument("--reset-sha256", help="SHA-256 of panel_reset.bin, required with --method ram")
+    parser.add_argument("--rom-only", action="store_true", help="never load the esptool stub")
     args = parser.parse_args()
     if args.action == "flash" and not (args.image and args.sha256):
         parser.error("flash needs IMAGE and --sha256")
-    print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), args.action, flush=True)
+    if args.action == "flash" and args.rom_only:
+        parser.error("--rom-only is for probe and return")
+    if args.method == "ram" and not args.reset_sha256:
+        parser.error("--method ram needs --reset-sha256")
+    print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), args.action,
+          f"method={args.method}", "rom-only" if args.rom_only else "stub", flush=True)
     try:
         if args.image:
             check_image(args.image, args.sha256)
+        if args.method == "ram":
+            check_reset_bin(args.reset_sha256)
         preflight()
         pins("tx")
         hello = None
         if args.action != "return":
             hello = enter_loader()
         stage("loader probe")
-        check_flash_id(run(ESPTOOL + ["--after", "no-reset-stub", "flash-id"], "loader probe"))
+        loader = ["--no-stub", "--after", "no-reset"] if args.rom_only else ["--after", "no-reset-stub"]
+        check_flash_id(run(ESPTOOL + loader + ["flash-id"], "loader probe"))
         if args.action == "flash":
             stage("write-flash")
             run(ESPTOOL + ["--after", "no-reset-stub", "write-flash"] + KEEP + ["0x0", args.image], "write-flash")
@@ -200,7 +243,7 @@ def main():
             if "Verification successful" not in out:
                 raise Stop("verify-flash did not report success")
             print(power(), flush=True)
-        new = back_to_app(hello)
+        new = back_to_app(hello, args.method, args.rom_only)
         if args.expect_fw and new.get("fw") != args.expect_fw:
             raise Stop(f"running firmware is {new.get('fw')}, expected {args.expect_fw}")
         print("RESULT OK", flush=True)
