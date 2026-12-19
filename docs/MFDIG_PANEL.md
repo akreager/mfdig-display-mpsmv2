@@ -92,11 +92,14 @@ panel without a knob hold or EN cycle. It is not the approved panel image.
   moment: it is also a cheap backlight observation.
 - **`tools/panel_loader.py`** runs on the bench Pi in `~/mpsm/venv`. It stays
   separate from the supervisor and bridge, which must be stopped first.
-  - `probe`: enter the loader, read the flash ID, return with an esptool
-    software reset and confirm a HELLO from a new boot. It writes nothing.
+  - `probe`: enter the loader, read the flash ID, return to the application
+    and confirm a HELLO from a new boot. It writes nothing.
   - `flash IMAGE --sha256 HEX [--expect-fw LABEL]`: write-flash plus a separate
     verify-flash.
   - `return`: recovers a panel left in the loader.
+  - The return defaults to method B (`--method ram`), with the bench-proven
+    `panel_reset.bin` SHA-256 built in. Method A (`--method rom`) is refused
+    unless `--rom-only` is given.
 
   It uses the same UART, power and GPIO14 guards as the bench procedure.
 - **Bench result, 2026-12-19:**

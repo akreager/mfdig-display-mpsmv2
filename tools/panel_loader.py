@@ -7,15 +7,20 @@ true chip reset (the hardware watchdog). No knob hold or EN cycle is needed whil
 the installed panel firmware understands LDR (hw15p-ldr-t1 and later from this
 branch); the return needs hw15p-ldr-t2 or later.
 
-Return methods (--method), both after leaving the esptool stub for the ROM loader:
-    rom  esptool's ROM "run user code"; the panel firmware resets the chip (A)
-    ram  esptool load-ram of panel_reset.bin, which resets the chip (B)
---rom-only skips the stub entirely (probe and return only).
+Return methods (--method):
+    ram  default. Leave the esptool stub for the ROM loader, then esptool
+         load-ram of panel_reset.bin (beside this tool, SHA-256 checked), which
+         resets the chip by the hardware watchdog (B). Bench-proven on
+         2026-12-19: hands-free flash, and recovery of a panel left in the loader.
+    rom  esptool's ROM "run user code"; the panel firmware resets the chip (A).
+         Needs --rom-only: after the stub has run, its exit never reaches the
+         panel's loop and the panel stays in the loader.
+--rom-only never loads the stub (probe and return only).
 
 It is a separate bench tool, not part of the supervisor or its bridge. Stop the
 bridge first: the tool needs the UART to itself and refuses if anything holds it.
 
-    panel_loader.py probe [--method rom|ram] [--rom-only]
+    panel_loader.py probe [--method ram|rom] [--rom-only]
         Enter the loader, read the chip and flash ID, return to the application
         and confirm a fresh HELLO from a new panel boot. Writes nothing.
     panel_loader.py flash IMAGE --sha256 HEX [--expect-fw LABEL]
@@ -49,6 +54,7 @@ ESPTOOL = [str(Path(sys.executable).with_name("esptool")), "--chip", "esp8266", 
            "--baud", str(BAUD), "--before", "no-reset"]
 KEEP = ["--flash-mode", "keep", "--flash-size", "keep", "--flash-freq", "keep"]
 RESET_BIN = Path(__file__).with_name("panel_reset.bin")
+RESET_SHA256 = "999871aec657dc55a5289df68fdbae84e19faa03c427fc6bcfd88ee3677fa2ba"  # tools/panel_reset at c35f3e9
 RETURN_WAIT = 20  # the hardware watchdog fires near 8 s; the reset code gives up at about 12 s
 FRAME = re.compile(rb"([A-Z][A-Z0-9]{0,5}) (\d{1,5})((?: [^ ]+)*) \*([0-9A-F]{4})")
 
@@ -209,16 +215,17 @@ def main():
     parser.add_argument("image", nargs="?")
     parser.add_argument("--sha256")
     parser.add_argument("--expect-fw")
-    parser.add_argument("--method", choices=("rom", "ram"), default="rom")
-    parser.add_argument("--reset-sha256", help="SHA-256 of panel_reset.bin, required with --method ram")
+    parser.add_argument("--method", choices=("ram", "rom"), default="ram")
+    parser.add_argument("--reset-sha256", default=RESET_SHA256,
+                        help="SHA-256 of panel_reset.bin (default: the bench-proven build)")
     parser.add_argument("--rom-only", action="store_true", help="never load the esptool stub")
     args = parser.parse_args()
     if args.action == "flash" and not (args.image and args.sha256):
         parser.error("flash needs IMAGE and --sha256")
     if args.action == "flash" and args.rom_only:
         parser.error("--rom-only is for probe and return")
-    if args.method == "ram" and not args.reset_sha256:
-        parser.error("--method ram needs --reset-sha256")
+    if args.method == "rom" and not args.rom_only:
+        parser.error("--method rom needs --rom-only: after the stub it leaves the panel in the loader")
     print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), args.action,
           f"method={args.method}", "rom-only" if args.rom_only else "stub", flush=True)
     try:
