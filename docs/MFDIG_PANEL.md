@@ -72,3 +72,37 @@ image at flash offset 0x0 with the flash parameters kept.
 
 Protocol, field and timing details are in the supervisor handoff
 (handoffs/handoff-hw15-mpsmv2-supervisor.md in the design workspace).
+
+## Loader-test branch (`claude/hw15-panel-loader-test`)
+
+A test fork of this target, firmware label `hw15p-ldr-t1`, for flashing the
+panel without a knob hold or EN cycle. It is not the approved panel image.
+
+- **`LDR seq pb=<this boot> k=FLASH`** (Pi → panel) asks for a reboot into the
+  ESP8266 ROM serial loader (`ESP.rebootIntoUartDownloadMode()`, core 3.1.2).
+  It needs no HELLO session. The panel answers on the urgent queue with
+  `LDR seq pb=... r=ok`, or with `r=err` and `e=pb` (another boot), `e=key` or
+  `e=busy`.
+- **Refused while busy:** any supervisor phase other than nothomed, noagent,
+  ready, offline, complete, unloaded, stopped, incomplete or fault, including
+  an unrecognised phase. With no supervisor state this boot, it is allowed.
+  This guard is advisory; the supervisor stays authoritative.
+- **Before rebooting**, the panel sends its reply, then display-off (0x28),
+  so a stale screen cannot look live while flashing. Watch the glass at this
+  moment: it is also a cheap backlight observation.
+- **`tools/panel_loader.py`** runs on the bench Pi in `~/mpsm/venv`. It stays
+  separate from the supervisor and bridge, which must be stopped first.
+  - `probe`: enter the loader, read the flash ID, return with an esptool
+    software reset and confirm a HELLO from a new boot. It writes nothing.
+  - `flash IMAGE --sha256 HEX [--expect-fw LABEL]`: write-flash plus a separate
+    verify-flash.
+  - `return`: recovers a panel left in the loader.
+
+  It uses the same UART, power and GPIO14 guards as the bench procedure.
+- **Not yet shown on hardware:**
+  - The software return to the application after flashing. Entering the loader
+    by software leaves the power-on boot straps at flash boot, so a software
+    reset should start the application.
+  - Entry itself.
+
+  The first install of this branch still needs the manual knob-and-EN entry.
