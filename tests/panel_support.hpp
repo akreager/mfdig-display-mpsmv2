@@ -68,8 +68,13 @@ struct SnapshotScript {
     std::vector<std::string> faults;
     std::string render(Pi& pi, std::uint32_t rev, int countOffset = 0) const {
         const std::string r = " r=" + std::to_string(rev) + " ";
-        std::string out = pi.line("ST" + r + st) + pi.line("JB" + r + jb) + pi.line("AC1" + r + ac1) +
-                          pi.line("AC2" + r + ac2) + pi.line("MV" + r + mv) + pi.line("MC" + r + mc);
+        // One statement per frame: the sequence numbers follow the wire order.
+        std::string out = pi.line("ST" + r + st);
+        out += pi.line("JB" + r + jb);
+        out += pi.line("AC1" + r + ac1);
+        out += pi.line("AC2" + r + ac2);
+        out += pi.line("MV" + r + mv);
+        out += pi.line("MC" + r + mc);
         for (const auto& f : faults) out += pi.line("FL" + r + f);
         const int n = 6 + int(faults.size()) + countOffset;
         return out + pi.line("END r=" + std::to_string(rev) + " n=" + std::to_string(n));
@@ -83,8 +88,11 @@ struct HostScript {
     std::string cf = "tlo=150 thi=600 vid=1A2B vp=\"/srv/mfdig\"";
     std::string render(Pi& pi, std::uint32_t rev) const {
         const std::string h = " h=" + std::to_string(rev) + " ";
-        return pi.line("H1" + h + h1) + pi.line("H2" + h + h2) + pi.line("H3" + h + h3) + pi.line("CF" + h + cf) +
-               pi.line("HEND h=" + std::to_string(rev) + " n=4");
+        std::string out = pi.line("H1" + h + h1);
+        out += pi.line("H2" + h + h2);
+        out += pi.line("H3" + h + h3);
+        out += pi.line("CF" + h + cf);
+        return out + pi.line("HEND h=" + std::to_string(rev) + " n=4");
     }
 };
 

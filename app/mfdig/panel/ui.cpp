@@ -99,6 +99,14 @@ void upper(Out& o, const char* s) {
     for (; *s; ++s) o.c(*s >= 'a' && *s <= 'z' ? char(*s - 32) : *s);
 }
 
+// Heartbeat screen code (s=), at most five characters.
+const char* screenCode(Screen s) {
+    static const char* const codes[] = {"dash", "alert", "conf", "menu", "move", "jog", "mach", "job",
+                                        "ds", "msg", "sys", "pi", "panel", "power", "fault"};
+    static_assert(sizeof(codes) / sizeof(codes[0]) == std::size_t(Screen::Count), "screen codes");
+    return codes[std::size_t(s) < std::size_t(Screen::Count) ? std::size_t(s) : 0];
+}
+
 // Rows of the Jog screen: Position, Step, Move.
 constexpr unsigned JogStepRow = 1, JogMoveRow = 2;
 
@@ -1166,6 +1174,7 @@ void Ui::poll(std::uint32_t now) {
         notice_.set = false;
         dirty_ = true;
     }
+    link_.setScreen(screenCode(screen_));
     // Targets change only with state, freshness or input; skip the work otherwise.
     if (dirty_ || screen_ == Screen::Confirm) {
         dirty_ = false;

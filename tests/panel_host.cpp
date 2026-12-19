@@ -166,6 +166,12 @@ struct Panel {
 
     void shot(const std::string& name, std::ostream& summary, bool& first) {
         render();
+        // Fixtures are samples for the supervisor: their sequence numbers have no gaps,
+        // except where 29 corrupts a frame on purpose to show the error counters.
+        const bool gapExpected = name == "29-system-panel";
+        if (link.counters().gaps && !gapExpected)
+            std::fprintf(stderr, "%s: %u sequence gaps\n", name.c_str(), unsigned(link.counters().gaps));
+        CHECK(gapExpected ? link.counters().gaps == 1 : link.counters().gaps == 0);
         Layout l;
         layout(view, l);
         CHECK(!l.overflow);

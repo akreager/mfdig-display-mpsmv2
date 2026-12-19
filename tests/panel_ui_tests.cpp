@@ -542,6 +542,9 @@ void jogging() {
     CHECK(std::string(m.list.rows[0].value) == "X 0.00  Z 0.00 mm");
     b.select(7);  // Jog Z
     CHECK(b.ui.screen() == Screen::Jog);
+    // The heartbeat names the open screen.
+    b.tick(1100);
+    CHECK(has(b.last("HB "), " s=jog *"));
     // Step editing: click to edit, one detent per step, click to finish.
     b.select(1);
     CHECK(b.ui.editing());
