@@ -99,6 +99,9 @@ void upper(Out& o, const char* s) {
     for (; *s; ++s) o.c(*s >= 'a' && *s <= 'z' ? char(*s - 32) : *s);
 }
 
+// Rows of the Jog screen: Position, Step, Move.
+constexpr unsigned JogStepRow = 1, JogMoveRow = 2;
+
 bool jobRunning(Phase p) {
     switch (p) {
         case Phase::Preparing: case Phase::Warmup: case Phase::Capturing: case Phase::Pausing:
@@ -130,9 +133,9 @@ const char* confirmLabel(Act a) {
 }
 const char* datasetState(const char* st) {
     struct Pair { const char* code; const char* text; };
+    // The node never sends datasets; the processing server collects them.
     static const Pair states[] = {{"pack", "Packaging"}, {"stage", "Staging"}, {"avail", "Available"},
-                                  {"xfer", "Transferring"}, {"ack", "Acknowledged"}, {"fail", "Failed"},
-                                  {"hold", "Held"}};
+                                  {"ack", "Acknowledged"}, {"fail", "Failed"}, {"hold", "Held"}};
     for (const auto& s : states)
         if (!std::strcmp(s.code, st)) return s.text;
     return st;
@@ -285,33 +288,57 @@ unsigned Ui::rows(Screen s, unsigned want, Row* out, std::uint32_t now) const {
             }
             const unsigned index = jogStep_[axis] < count ? jogStep_[axis] : count - 1;
             const std::int32_t step = snap.steps[axis][index];
+            const bool stepEditing = editing_ && focus_ == JogStepRow;
             if (Row* r = w.add()) {
                 r->kind = RowKind::Toggle;
                 copyText(r->label, "Step");
                 Out v(r->value);
-                if (editing_) v.s("< ");
+                if (stepEditing) v.s("< ");
                 millimetres(v, step, true);
-                if (editing_) v.s(" >");
-                r->valueInk = editing_ ? Ink::Accent : Ink::Ink;
+                if (stepEditing) v.s(" >");
+                r->valueInk = stepEditing ? Ink::Accent : Ink::Ink;
                 r->arg = step;
             }
-            for (int sign = 1; sign >= -1; sign -= 2) {
-                char label[32];
-                Out l(label);
-                l.s("Move ").c(axisChar).c(' ').s(sign > 0 ? "+" : MFDIG_DASH);
-                millimetres(l, step, true);
-                const bool allowed = snap.directions[axis] & (sign > 0 ? 1 : 2);
-                action(w, snap, live, Act::Jog, label, sign * step, allowed, "dir");
+            // Press to start, then each detent requests one step (right +, left -); press again to finish.
+            if (Row* r = w.add()) {
+                r->kind = RowKind::Toggle;
+                r->action = Act::Jog;
+                r->arg = step;
+                Out(r->label).s("Move ").c(axisChar);
+                const Permission& p = snap.permission(Act::Jog);
+                r->enabled = live && p.state == Permit::Enabled && snap.directions[axis];
+                if (!r->enabled) {
+                    copyText(r->reason, !live ? "link" : p.state != Permit::Enabled ? p.reason : "dir");
+                    r->labelInk = Ink::Disabled;
+                    copyText(r->value, r->reason[0] ? reasonText(r->reason) : "Unavailable");
+                } else if (editing_ && focus_ == JogMoveRow) {
+                    Out(r->value).s("< " MFDIG_DASH "  turn  + >");
+                    r->valueInk = Ink::Accent;
+                }
             }
             break;
         }
         case Screen::Machine: {
-            info(w, "Relay", snap.relay == Tri::Yes ? "On" : snap.relay == Tri::No ? "Off" : MFDIG_EMDASH,
-                 Ink::Ink);
-            action(w, snap, live, Act::RelayOn);
-            action(w, snap, live, Act::RelayOff);
-            action(w, snap, live, Act::Preheat);
-            action(w, snap, live, Act::LightOff);
+            // One relay row: a press asks the supervisor for the other state.
+            if (Row* r = w.add()) {
+                const bool known = snap.relay != Tri::Unknown;
+                const Act toggle = snap.relay == Tri::Yes ? Act::RelayOff : Act::RelayOn;
+                const Permission& p = snap.permission(toggle);
+                r->kind = RowKind::Action;
+                r->action = known ? toggle : Act::None;
+                copyText(r->label, "Relay");
+                r->enabled = live && known && p.state == Permit::Enabled;
+                Out o(r->value);
+                o.s(snap.relay == Tri::Yes ? "On" : snap.relay == Tri::No ? "Off" : MFDIG_EMDASH);
+                r->valueInk = Ink::Ink;
+                if (!r->enabled) {
+                    copyText(r->reason, !live ? "link" : !known ? "unk" : p.reason);
+                    r->labelInk = Ink::Disabled;
+                    if (r->reason[0]) o.s(" " MFDIG_DOT " ").s(reasonText(r->reason));
+                }
+            }
+            action(w, snap, live, Act::Warmup);
+            action(w, snap, live, Act::Cooldown);
             {
                 Out o(text);
                 temperature(o, snap.th0);
@@ -496,9 +523,12 @@ unsigned Ui::rows(Screen s, unsigned want, Row* out, std::uint32_t now) const {
             const bool tk = host.throttledKnown;
             {
                 Out o(text);
-                if (!tk) o.s(MFDIG_EMDASH);
-                else o.s("Now ").s(thr & 1u ? "yes" : "no").s(" " MFDIG_DOT " since boot ").s(thr & 0x10000u ? "yes" : "no");
-                info(w, "Undervoltage", text, tk && (thr & 0x10001u) ? Ink::Warning : Ink::Secondary);
+                // The header bolt shows live undervoltage; this row counts events since boot.
+                const std::int32_t n = host.undervoltageCount;
+                if (n < 0) o.s(MFDIG_EMDASH);
+                else if (n == 0) o.s("None since boot");
+                else o.u(std::uint32_t(n)).s(n == 1 ? " time since boot" : " times since boot");
+                info(w, "Undervoltage", text, n > 0 ? Ink::Warning : Ink::Secondary);
             }
             {
                 Out o(text);
@@ -747,6 +777,10 @@ const Fault* Ui::alertFault() const {
 void Ui::turn(int detents, std::uint32_t now) {
     if (!detents || down_) return;  // a held knob never moves focus
     dirty_ = true;
+    if (editing_ && screen_ == Screen::Jog && focus_ == JogMoveRow) {
+        jog(detents > 0 ? 1 : -1, now);
+        return;
+    }
     if (editing_ && screen_ == Screen::Jog) {
         const Snapshot& s = link_.snapshot();
         const char axisChar = jogAxis_ < 3 ? s.axes[jogAxis_] : 0;
@@ -822,6 +856,28 @@ void Ui::request(Act a, std::uint32_t now, char axis, std::int32_t distance) {
     say(now, Ink::Secondary, 1, ReplyMs + 500, label, " sent " MFDIG_DOT " awaiting reply");
 }
 
+void Ui::jog(int sign, std::uint32_t now) {
+    Row r;
+    if (!row(JogMoveRow, r, now) || r.action != Act::Jog) {
+        editing_ = false;
+        return;
+    }
+    if (!r.enabled) {
+        say(now, Ink::Warning, 1, NoticeMs, "Jog unavailable " MFDIG_DOT " ",
+            r.reason[0] ? reasonText(r.reason) : "not permitted");
+        return;
+    }
+    const Snapshot& s = link_.snapshot();
+    const char axisChar = s.axes[jogAxis_];
+    if (!(s.directions[axisChar - 'X'] & (sign > 0 ? 1 : 2))) {
+        say(now, Ink::Warning, 1, NoticeMs, sign > 0 ? "Jog + unavailable " : "Jog " MFDIG_DASH " unavailable ",
+            MFDIG_DOT " ", reasonText("dir"));
+        return;
+    }
+    // One step per request. Detents while a move is unanswered are dropped, never queued.
+    request(Act::Jog, now, axisChar, sign * r.arg);
+}
+
 void Ui::activate(const Row& r, std::uint32_t now) {
     switch (r.kind) {
         case RowKind::Submenu:
@@ -838,6 +894,11 @@ void Ui::activate(const Row& r, std::uint32_t now) {
             }
             return;
         case RowKind::Toggle:
+            if (r.action == Act::Jog && !r.enabled && !editing_) {
+                say(now, Ink::Warning, 1, NoticeMs, "Jog unavailable " MFDIG_DOT " ",
+                    r.reason[0] ? reasonText(r.reason) : "not permitted");
+                return;
+            }
             editing_ = !editing_;
             return;
         case RowKind::Action:
@@ -845,17 +906,12 @@ void Ui::activate(const Row& r, std::uint32_t now) {
                 if (r.enabled) requestPage(now, std::uint16_t(r.arg));
                 return;
             }
-            if (!r.enabled) {
-                say(now, Ink::Warning, 1, NoticeMs, r.label, " unavailable " MFDIG_DOT " ",
-                    r.reason[0] ? reasonText(r.reason) : "not permitted");
+            if (!r.enabled) {  // name the requested action, e.g. "Relay off" on the relay row
+                say(now, Ink::Warning, 1, NoticeMs, r.action != Act::None ? actInfo(r.action).label : r.label,
+                    " unavailable " MFDIG_DOT " ", r.reason[0] ? reasonText(r.reason) : "not permitted");
                 return;
             }
-            if (r.action == Act::Jog) {
-                const char axisChar = jogAxis_ < 3 ? link_.snapshot().axes[jogAxis_] : 0;
-                request(Act::Jog, now, axisChar, r.arg);
-            } else {
-                request(r.action, now);
-            }
+            request(r.action, now);
             return;
         case RowKind::Info:
             return;
@@ -1130,6 +1186,7 @@ void Ui::buildHeader(View& v, std::uint32_t now) const {
         clock(o, s.clock);
     }
     v.header.bolt = live && s.undervoltage == Tri::Yes;
+    if (live && s.relay != Tri::Unknown) v.header.power = s.relay == Tri::Yes ? 'e' : 'g';
     v.header.showNet = true;
     v.header.net = live ? s.net : Net::Unknown;
     v.header.dim = !live;
@@ -1212,7 +1269,6 @@ void Ui::buildDashboard(View& v, std::uint32_t now) const {
     } else if (!state) {
         title.s("CONNECTING");
         st.titleInk = Ink::Warning;
-        reason.s(link_.state() == LinkState::Syncing ? "Waiting for supervisor state" : "Waiting for the Pi bridge");
     } else if (!live) {
         st.titleInk = Ink::Warning;
         if (powerAccepted_ != Act::None && now - powerAt_ < PowerLossExpectedMs) {
@@ -1234,7 +1290,7 @@ void Ui::buildDashboard(View& v, std::uint32_t now) const {
             upper(title, faultTitle(s.faults[0].klass));
             if (s.faultCount > 1) title.s(" +").u(s.faultCount - 1u);
         }
-        reason.s(s.reason[0] ? s.reason : s.faultCount ? s.faults[0].detail : "");
+        reason.s(s.reason);
     } else {
         title.s(phaseInfo(s.phase).title);
         st.titleInk = phaseInk(s.phase);
@@ -1249,14 +1305,8 @@ void Ui::buildDashboard(View& v, std::uint32_t now) const {
                 st.barInk = paused ? Ink::Warning : Ink::Accent;
             }
         }
-        if (!st.bar) {
-            if (s.reason[0]) reason.s(s.reason);
-            else if (s.contextPermit.state == Permit::Disabled && s.contextPermit.reason[0]) {
-                reason.s(actInfo(s.context).label).s(s.context == Act::Lock || s.context == Act::Busy ? " " MFDIG_DOT " "
-                                                                                                    : " unavailable " MFDIG_DOT " ");
-                reason.s(reasonText(s.contextPermit.reason));
-            }
-        }
+        // Only the supervisor's reason. A disabled context action explains itself when pressed.
+        if (!st.bar) reason.s(s.reason);
     }
     // Job row: a notice, a pending operation, the job, or the background queue.
     jr.dim = state && !live;
@@ -1375,7 +1425,7 @@ void Ui::buildAlert(View& v, std::uint32_t now) const {
         copyText(a.instruction, notice_.text);
         a.instructionInk = notice_.ink;
     } else {
-        copyText(a.instruction, "Acknowledge to view status. The fault stays active.");
+        copyText(a.instruction, "Acknowledge to view status.");
         a.instructionInk = Ink::Fault;
     }
 }

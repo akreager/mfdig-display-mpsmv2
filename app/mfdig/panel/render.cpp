@@ -8,7 +8,7 @@ namespace {
 constexpr unsigned BandStart[6] = {0, 71, 154, 194, 381, Height};
 
 // One-character strings for icons.
-const char iconChars[] = "phsmblafiudocxwqrk";
+const char iconChars[] = "phsmblafiudocxwqrkeg";
 const char* icon(char c) {
     for (const char* p = iconChars; *p; ++p)
         if (*p == c) return p;
@@ -99,6 +99,10 @@ void header(Builder& b, const HeaderView& h) {
     int right = 827;
     if (h.showNet) {
         b.glyphIcon(netIcon(h.net), right - 28, 24, netColor(h.net));
+        right -= 28 + 12;
+    }
+    if (h.power) {
+        b.glyphIcon(h.power, right - 28, 24, h.power == 'e' ? color::Ink : color::Warning);
         right -= 28 + 12;
     }
     if (h.bolt) {

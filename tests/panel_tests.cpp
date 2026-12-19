@@ -405,7 +405,7 @@ void confirmations() {
     s.st = "ph=capturing pct=40 net=srv uv=0 clk=1424 ag=1 ld=1A";
     s.jb = "id=\"scan-7\" el=60 dn=4 tt=10 q=0";
     s.ac1 = "ctx=pause ce=1 home=job load=job unload=job clear=job ret=job jog=job";
-    s.ac2 = "ron=job rof=job pre=job lof=job abt=1 rbt=job sdn=job";
+    s.ac2 = "ron=job rof=job warm=job cool=job abt=1 rbt=job sdn=job";
     feed(link, s.render(pi, 3), 1000);
     drain(link);
     const std::uint16_t id = link.press(Act::Abort, 1100);

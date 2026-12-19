@@ -62,7 +62,7 @@ struct SnapshotScript {
     std::string st = "ph=ready pct=- rs=- net=srv uv=0 clk=1423 ag=1 ld=- pa=-";
     std::string jb = "id=- q=0";
     std::string ac1 = "ctx=load ce=1 home=1 load=1 unload=npres clear=0 ret=0 jog=1";
-    std::string ac2 = "ron=0 rof=1 pre=1 lof=0 abt=nojob rbt=1 sdn=1";
+    std::string ac2 = "ron=0 rof=1 warm=1 cool=0 abt=nojob rbt=1 sdn=1";
     std::string mv = "pt=1 px=0 py=0 pz=0 ax=XZ sx=10,100,1000 sz=10,100 jx=b jz=b";
     std::string mc = "rly=1 th=412 sp=450 er=- bm=auto bl=0 li=0 sat=0 lit=0 cut=-";
     std::vector<std::string> faults;

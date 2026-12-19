@@ -12,6 +12,7 @@ struct HeaderView {
     char host[HostLen + 1];
     char clock[6];
     bool bolt;      // live undervoltage
+    char power;     // main board power icon: 'e' on, 'g' off, 0 hidden
     bool showNet;
     Net net;
     bool dim;

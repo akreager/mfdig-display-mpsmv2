@@ -289,22 +289,24 @@ void idleState(Panel& p, const char* phase, const char* reason, const char* queu
     p.s.ac1 = "ctx=load ce=1 home=1 load=1 unload=npres clear=0 ret=0 jog=1";
     p.s.mc = "rly=1 th=237 sp=- er=- bm=auto bl=0 li=0 sat=0 lit=0 cut=-";
 }
+const char* const threeAxes =
+    "pt=1 px=12550 py=8020 pz=-325 ax=XYZ sx=10,100,1000 sy=10,100,1000 sz=1,10,100 jx=b jy=b jz=n";
 void preheating(Panel& p) { p.s.mc = "rly=1 th=402 sp=400 er=2 bm=auto bl=60 li=0 sat=0 lit=0 cut=-"; }
 void captureState(Panel& p) {
     p.s.st = "ph=capturing pct=68 rs=- net=srv uv=1 clk=1911 ag=1 ld=2F pa=-";
     p.s.jb = "id=\"scan-0042\" el=504 eta=1915 dn=68 tt=100 q=1";
     p.s.ac1 = "ctx=pause ce=1 home=job load=job unload=job clear=job ret=job jog=job";
-    p.s.ac2 = "ron=job rof=job pre=job lof=job abt=1 rbt=job sdn=job";
+    p.s.ac2 = "ron=job rof=job warm=job cool=job abt=1 rbt=job sdn=job";
     p.s.mc = "rly=1 th=402 sp=400 er=2 bm=auto bl=112 li=230 sat=0 lit=1 cut=-";
 }
 void temperatureFault(Panel& p, bool acked) {
-    p.s.st = "ph=fault pct=68 rs=\"Light off ^d Cooling active\" net=srv uv=0 clk=1913 ag=1 ld=2F pa=-";
+    p.s.st = "ph=fault pct=68 rs=- net=srv uv=0 clk=1913 ag=1 ld=2F pa=-";
     p.s.jb = "id=\"scan-0042\" el=504 dn=68 tt=100 q=1";
     p.s.ac1 = "ctx=lock ce=fault home=fault load=fault unload=fault clear=fault ret=fault jog=fault";
-    p.s.ac2 = "ron=fault rof=1 pre=fault lof=0 abt=1 rbt=fault sdn=fault";
+    p.s.ac2 = "ron=fault rof=1 warm=fault cool=0 abt=1 rbt=fault sdn=fault";
     p.s.mc = "rly=1 th=523 sp=400 er=123 bm=max bl=255 li=0 sat=0 lit=0 cut=TH0_HIGH";
     p.s.faults = {std::string("id=9001 k=temp c=TH0_HIGH t=191242 ak=") + (acked ? "1" : "0") +
-                  " a=\"Box 52.3 ^oC ^d Light off ^d Cooling active\" b=\"Job scan-0042 ^d Capture interrupted\""};
+                  " a=\"Box 52.3 ^oC\" b=\"Job scan-0042 ^d Capture interrupted\""};
 }
 
 // Replies to the panel's GET, power and confirmation traffic like a supervisor would.
@@ -325,7 +327,7 @@ void standardResponder(Panel& p, const std::string& line) {
             p.toPanel(p.pi.line("MSG g=" + id + " o=4 tn=23 i=808 t=185955 lv=w c=UV_EVENT x=\"Pi undervoltage detected\""));
             p.toPanel(p.pi.line("PEND g=" + id + " w=msg o=0 n=5 tn=23"));
         } else if (what == "ds") {
-            p.toPanel(p.pi.line("DS g=" + id + " o=0 tn=3 i=\"scan-0041\" st=xfer x=\"62 % sent\""));
+            p.toPanel(p.pi.line("DS g=" + id + " o=0 tn=3 i=\"scan-0041\" st=stage"));
             p.toPanel(p.pi.line("DS g=" + id + " o=1 tn=3 i=\"scan-0040\" st=avail x=\"awaiting pickup\""));
             p.toPanel(p.pi.line("DS g=" + id + " o=2 tn=3 i=\"scan-0039\" st=fail x=\"server refused: checksum\""));
             p.toPanel(p.pi.line("PEND g=" + id + " w=ds o=0 n=3 tn=3"));
@@ -359,26 +361,26 @@ void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
         p.tick(SplashMs + 500);
     }});
     list.push_back({"02-idle-queue-0", [](Panel& p) {
-        idleState(p, "ready", "\"Bed at rest ^d Load presents the bed\"", "0");
+        idleState(p, "ready", "-", "0");
         p.start(idle);
     }});
     list.push_back({"03-idle-queue-2", [](Panel& p) {
-        idleState(p, "unloaded", "\"Fiche removed ^d background transfers continue\"", "2");
+        idleState(p, "unloaded", "-", "2");
         p.start(idle);
     }});
     list.push_back({"04-idle-queue-unknown", [](Panel& p) {
-        idleState(p, "ready", "\"Queue count unavailable\"", "-");
+        idleState(p, "ready", "-", "-");
         p.start(idle);
     }});
     list.push_back({"05-ready-before-start", [](Panel& p) {
-        p.s.st = "ph=presented pct=- rs=\"Load fiche and clear bed ^d Start allows automatic motion\" net=srv uv=0 clk=1412 ag=1 ld=2F pa=-";
+        p.s.st = "ph=presented pct=- rs=- net=srv uv=0 clk=1412 ag=1 ld=2F pa=-";
         p.s.jb = "id=- q=1";
         p.s.ac1 = "ctx=start ce=1 home=pres load=pres unload=1 clear=0 ret=1 jog=pres";
         preheating(p);
         p.start(warmup);
     }});
     list.push_back({"06-waiting-dispatch", [](Panel& p) {
-        p.s.st = "ph=waiting pct=- rs=\"Motion may start automatically ^d waiting for server dispatch\" net=srv uv=0 clk=1414 ag=1 ld=2F pa=-";
+        p.s.st = "ph=waiting pct=- rs=\"Waiting for server job\" net=srv uv=0 clk=1414 ag=1 ld=2F pa=-";
         p.s.jb = "id=- q=1";
         p.s.ac1 = "ctx=cancel ce=1 home=disp load=disp unload=disp clear=0 ret=disp jog=disp";
         preheating(p);
@@ -401,7 +403,7 @@ void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
     }});
     list.push_back({"10-paused", [](Panel& p) {
         captureState(p);
-        p.s.st = "ph=paused pct=68 rs=\"Paused by operator ^d bed holding position\" net=srv uv=0 clk=1913 ag=1 ld=2F pa=-";
+        p.s.st = "ph=paused pct=68 rs=- net=srv uv=0 clk=1913 ag=1 ld=2F pa=-";
         p.s.ac1 = "ctx=resume ce=1 home=job load=job unload=job clear=job ret=job jog=job";
         p.start(warmup);
     }});
@@ -473,7 +475,7 @@ void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
         p.s.st = "ph=nothomed pct=- rs=- net=srv uv=0 clk=1405 ag=1 ld=- pa=-";
         p.s.jb = "id=- q=0";
         p.s.ac1 = "ctx=home ce=relay home=relay load=home unload=home clear=0 ret=home jog=home";
-        p.s.ac2 = "ron=1 rof=relon pre=relay lof=0 abt=nojob rbt=1 sdn=helper";
+        p.s.ac2 = "ron=1 rof=relon warm=relay cool=0 abt=nojob rbt=1 sdn=helper";
         p.s.mc = "rly=0 th=228 sp=- er=- bm=off bl=0 li=0 sat=0 lit=0 cut=-";
         p.s.mv = "pt=0 px=- py=- pz=- ax=XZ sx=10,100,1000 sz=1,10,100 jx=0 jz=0";
         p.start(idle);
@@ -486,20 +488,34 @@ void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
     list.push_back({"22-movement", [](Panel& p) {
         idleState(p, "ready", "-", "0");
         p.s.ac1 = "ctx=load ce=1 home=1 load=1 unload=npres clear=0 ret=npres jog=1";
-        p.s.mv = "pt=1 px=12550 py=0 pz=-325 ax=XZ sx=10,100,1000 sz=1,10,100 jx=b jz=n";
+        p.s.mv = threeAxes;
         p.start(idle);
         p.select(2);
         p.select(0);
     }});
     list.push_back({"23-jog-z", [](Panel& p) {
         idleState(p, "ready", "-", "0");
-        p.s.mv = "pt=1 px=12550 py=0 pz=-325 ax=XZ sx=10,100,1000 sz=1,10,100 jx=b jz=n";
+        p.s.mv = threeAxes;
+        // The supervisor accepts each one-step move and reports the new position.
+        p.responder = [](Panel& q, const std::string& line) {
+            standardResponder(q, line);
+            if (line.rfind("PR ", 0) != 0 || line.find(" a=jog ") == std::string::npos) return;
+            const auto at = line.find(" id=") + 4;
+            q.toPanel(q.pi.line("RES ref=" + line.substr(at, line.find(' ', at) - at) + " r=ok"));
+            q.s.mv.replace(q.s.mv.find("pz=-325"), 7, "pz=-335");
+            q.state();
+        };
         p.start(idle);
         p.select(2);
         p.select(0);
-        p.select(7);  // Jog Z
+        p.select(8);  // Jog Z
         p.select(1);  // Step: edit
-        p.turn(1);
+        p.turn(1);    // 0.1 mm
+        p.click();    // Step: done
+        p.tick(300);
+        p.select(2);  // Move Z: jog with the knob
+        p.turn(-1);   // left: one step down
+        p.tick(400);
     }});
     list.push_back({"24-machine", [](Panel& p) {
         captureState(p);
@@ -529,7 +545,7 @@ void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
     }});
     list.push_back({"28-system-pi", [](Panel& p) {
         idleState(p, "ready", "-", "0");
-        p.host.h1 = "ip=192.168.50.21 if=eth0 pr=1 up=93784 cpu=12 ld=34 soc=512 thr=50000";
+        p.host.h1 = "ip=192.168.50.21 if=eth0 pr=1 up=93784 cpu=12 ld=34 soc=512 thr=50000 uvn=3";
         p.start(idle);
         p.select(2);
         p.select(4);
@@ -547,7 +563,7 @@ void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
     }});
     list.push_back({"30-power-menu", [](Panel& p) {
         idleState(p, "ready", "-", "0");
-        p.s.ac2 = "ron=0 rof=1 pre=1 lof=0 abt=nojob rbt=1 sdn=helper";
+        p.s.ac2 = "ron=0 rof=1 warm=1 cool=0 abt=nojob rbt=1 sdn=helper";
         p.start(idle);
         p.select(2);
         p.select(4);
@@ -556,7 +572,7 @@ void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
     }});
     list.push_back({"31-power-confirm", [](Panel& p) {
         idleState(p, "ready", "-", "0");
-        p.s.ac2 = "ron=0 rof=1 pre=1 lof=0 abt=nojob rbt=1 sdn=1";
+        p.s.ac2 = "ron=0 rof=1 warm=1 cool=0 abt=nojob rbt=1 sdn=1";
         p.start(idle);
         p.select(2);
         p.select(4);

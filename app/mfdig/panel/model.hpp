@@ -33,7 +33,7 @@ enum class Phase : std::uint8_t {
 // Operator intents. Lock and Busy are context labels that never send.
 enum class Act : std::uint8_t {
     None, Stop, Home, Load, Start, Cancel, Pause, Resume, Unload, Clear, Return, Jog,
-    RelayOn, RelayOff, Preheat, LightOff, Abort, Reboot, Shutdown, Lock, Busy, Count
+    RelayOn, RelayOff, Warmup, Cooldown, Abort, Reboot, Shutdown, Lock, Busy, Count
 };
 
 struct PhaseInfo { const char* wire; const char* title; };
@@ -116,6 +116,7 @@ struct HostInfo {
     std::int32_t uptime = -1, cpu = -1, load100 = -1, soc = -100000;
     std::uint32_t throttled = 0;
     bool throttledKnown = false;
+    std::int32_t undervoltageCount = -1;  // events since boot, counted by the supervisor
     std::int32_t memAvail = -1, memTotal = -1, cmaFree = -1, cmaTotal = -1;
     std::int32_t rootFree = -1, rootTotal = -1, bulkFree = -1, bulkTotal = -1, tiles = -1;
     char image[33] = {}, supervisor[17] = {};

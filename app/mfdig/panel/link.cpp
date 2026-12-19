@@ -157,8 +157,8 @@ bool parseAC1(const Frame& f, Snapshot& s) {
 bool parseAC2(const Frame& f, Snapshot& s) {
     return permission(f, "ron", s.permit[std::size_t(Act::RelayOn)]) &&
            permission(f, "rof", s.permit[std::size_t(Act::RelayOff)]) &&
-           permission(f, "pre", s.permit[std::size_t(Act::Preheat)]) &&
-           permission(f, "lof", s.permit[std::size_t(Act::LightOff)]) &&
+           permission(f, "warm", s.permit[std::size_t(Act::Warmup)]) &&
+           permission(f, "cool", s.permit[std::size_t(Act::Cooldown)]) &&
            permission(f, "abt", s.permit[std::size_t(Act::Abort)]) &&
            permission(f, "rbt", s.permit[std::size_t(Act::Reboot)]) &&
            permission(f, "sdn", s.permit[std::size_t(Act::Shutdown)]);
@@ -255,7 +255,7 @@ bool parseH1(const Frame& f, HostInfo& h) {
     const Got t = readHex(f, "thr", h.throttled);
     if (!optional(t)) return false;
     h.throttledKnown = t == Got::Ok;
-    return true;
+    return optional(number(f, "uvn", 65535, h.undervoltageCount));
 }
 bool parseH2(const Frame& f, HostInfo& h) {
     const std::uint32_t max = 0x7fffffff;

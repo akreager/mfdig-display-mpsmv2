@@ -210,29 +210,39 @@ void disabledReasons() {
     Bench b;
     b.s.st = "ph=nothomed pct=- rs=- net=srv uv=0 clk=1423 ag=1 ld=- pa=-";
     b.s.ac1 = "ctx=home ce=relay home=relay load=home unload=home clear=0 ret=home jog=home";
-    b.s.ac2 = "ron=1 rof=relon pre=relay lof=0 abt=nojob rbt=1 sdn=1";
+    b.s.ac2 = "ron=1 rof=relon warm=relay cool=0 abt=nojob rbt=1 sdn=1";
+    b.s.mc = "rly=0 th=228 sp=- er=- bm=off bl=0 li=0 sat=0 lit=0 cut=-";
     b.state();
     b.tick(300);
     const View& v = b.build();
     CHECK(v.buttons[0].style == ButtonStyle::Disabled && std::string(v.buttons[0].label) == "Home");
-    CHECK(has(v.status.reason, "Relay is off"));
-    b.click();  // routes to Machine with Relay on focused, sends nothing
-    CHECK(b.count("PR ") == 0 && b.ui.screen() == Screen::Machine && b.ui.focus() == 1);
+    // The header shows main board power; the status line carries only the supervisor's reason.
+    CHECK(v.header.power == 'g' && !v.status.reason[0]);
+    b.click();  // explains, then routes to Machine with the relay row focused; sends nothing
+    CHECK(b.count("PR ") == 0 && b.ui.screen() == Screen::Machine && b.ui.focus() == 0);
+    CHECK(has(b.notice(), "Home unavailable") && has(b.notice(), "Relay is off"));
+    const View& off = b.build();
+    CHECK(std::string(off.list.rows[0].label) == "Relay" && std::string(off.list.rows[0].value) == "Off");
     b.tick(300);
-    b.click();
-    CHECK(b.count(" a=ron ") == 1);
-    // Disabled list actions explain themselves and send nothing.
+    b.click();  // the relay row toggles: off asks for on
+    CHECK(b.count(" a=ron ") == 1 && b.count(" a=rof ") == 0);
     b.send("RES ref=" + b.id(b.last(" a=ron ")) + " r=ok");
-    b.focus(3);  // Preheat (disabled: relay)
+    b.s.mc = "rly=1 th=412 sp=450 er=- bm=auto bl=0 li=0 sat=0 lit=0 cut=-";
+    b.s.ac2 = "ron=relon rof=job warm=relay cool=0 abt=nojob rbt=1 sdn=1";
+    b.state();
+    b.tick(300);
+    const View& on = b.build();
+    CHECK(on.header.power == 'e' && std::string(on.list.rows[0].value) == "On " MFDIG_DOT " Job active");
+    b.click();  // on asks for off, which the supervisor does not permit now
+    CHECK(b.count(" a=rof ") == 0 && has(b.notice(), "Relay off unavailable") && has(b.notice(), "Job active"));
+    // Disabled list actions explain themselves and send nothing.
+    b.focus(1);  // Warmup (disabled: relay)
     b.tick(300);
     b.click();
-    CHECK(b.count(" a=pre ") == 0 && has(b.notice(), "Preheat unavailable") && has(b.notice(), "Relay is off"));
+    CHECK(b.count(" a=warm ") == 0 && has(b.notice(), "Warmup unavailable") && has(b.notice(), "Relay is off"));
     const View& m = b.build();
-    bool reasonShown = false;
-    for (unsigned i = 0; i < m.list.count; ++i)
-        if (std::string(m.list.rows[i].label) == "Preheat" && std::string(m.list.rows[i].value) == "Relay is off")
-            reasonShown = true;
-    CHECK(reasonShown);
+    CHECK(std::string(m.list.rows[1].label) == "Warmup" && std::string(m.list.rows[1].value) == "Relay is off");
+    CHECK(std::string(m.list.rows[2].label) == "Cooldown" && std::string(m.list.rows[2].value) == "Unavailable");
     // A locked context reports why.
     b.s.ac1 = "ctx=lock ce=fault home=fault load=fault unload=fault clear=fault ret=fault jog=fault";
     b.state();
@@ -346,14 +356,14 @@ void powerRefusals() {
     b.s.st = "ph=capturing pct=37 rs=- net=srv uv=0 clk=1424 ag=1 ld=1A pa=-";
     b.s.jb = "id=\"scan-0042\" el=400 eta=1530 dn=37 tt=100 q=0";
     b.s.ac1 = "ctx=pause ce=1 home=job load=job unload=job clear=job ret=job jog=job";
-    b.s.ac2 = "ron=job rof=job pre=job lof=job abt=1 rbt=job sdn=job";
+    b.s.ac2 = "ron=job rof=job warm=job cool=job abt=1 rbt=job sdn=job";
     b.state();
     navigateToPower(b);
     const int before = b.count("PR ");
     b.select(1);  // Reboot Pi, not permitted during a job: explained, nothing sent
     CHECK(b.count("PR ") == before && has(b.notice(), "Job active"));
     // Permitted in the snapshot but refused when asked: a job arrived meanwhile.
-    b.s.ac2 = "ron=0 rof=1 pre=1 lof=0 abt=nojob rbt=1 sdn=1";
+    b.s.ac2 = "ron=0 rof=1 warm=1 cool=0 abt=nojob rbt=1 sdn=1";
     b.state();
     b.tick(300);
     b.select(2);  // Shut down Pi
@@ -542,18 +552,48 @@ void jogging() {
     CHECK(!b.ui.editing());
     const View& j = b.build();
     CHECK(std::string(j.list.rows[1].value) == "1 mm");
-    CHECK(std::string(j.list.rows[2].label) == "Move Z +1 mm" && std::string(j.list.rows[3].label) == "Move Z " MFDIG_DASH "1 mm");
-    b.select(3);
+    CHECK(std::string(j.list.rows[2].label) == "Move Z" && !j.list.rows[2].value[0] && j.list.count == 3);
+    // Rotation alone never moves: over the Move row it only changes focus.
+    b.ui.turn(1, b.now);
+    b.tick(20);
+    CHECK(b.count(" a=jog ") == 0 && b.ui.focus() == 2);
+    b.ui.turn(1, b.now);
+    b.tick(20);
+    CHECK(b.count(" a=jog ") == 0 && b.ui.focus() == 3);
+    b.select(2);  // Move Z: press to start jogging
+    CHECK(b.ui.editing() && b.count(" a=jog ") == 0);
+    CHECK(has(b.build().list.rows[2].value, "turn"));
+    // Left is minus, right is plus; one step per request, whatever the detent count.
+    b.ui.turn(-3, b.now);
+    b.tick(20);
     CHECK(b.count(" a=jog r=") == 1 && has(b.last(" a=jog "), " ax=Z d=-100 *"));
-    // One click, one move: a second click while waiting sends nothing, rotation sends nothing.
-    b.click();
-    CHECK(b.count(" a=jog ") == 1);
+    // Detents while the move is unanswered are dropped, never queued.
+    b.ui.turn(1, b.now);
+    b.ui.turn(1, b.now);
+    b.tick(20);
+    CHECK(b.count(" a=jog ") == 1 && has(b.notice(), "Waiting for reply"));
     b.send("RES ref=" + b.id(b.last(" a=jog ")) + " r=ok");
-    // A direction the supervisor does not offer is unavailable.
+    b.ui.turn(1, b.now);
+    b.tick(20);
+    CHECK(b.count(" a=jog ") == 2 && has(b.last(" a=jog "), " ax=Z d=100 *"));
+    b.send("RES ref=" + b.id(b.last(" a=jog ")) + " r=ok");
+    // A direction the supervisor does not offer is refused locally.
     b.s.mv = "pt=1 px=0 py=0 pz=-100 ax=XZ sx=10,100,1000 sz=10,100 jx=b jz=p";
     b.state();
-    b.select(3);
-    CHECK(b.count(" a=jog ") == 1 && has(b.notice(), "Direction unavailable"));
+    b.ui.turn(-1, b.now);
+    b.tick(20);
+    CHECK(b.count(" a=jog ") == 2 && has(b.notice(), "Direction unavailable"));
+    // Press to finish: rotation moves focus again.
+    b.click();
+    CHECK(!b.ui.editing());
+    b.ui.turn(1, b.now);
+    b.tick(20);
+    CHECK(b.count(" a=jog ") == 2 && b.ui.focus() == 3);
+    // Holding the knob while jogging sends Stop and ends jogging.
+    b.select(2);
+    CHECK(b.ui.editing());
+    b.hold();
+    CHECK(b.count(" a=stop ") == 1 && !b.ui.editing());
     // Untrusted position reads Unknown.
     b.s.mv = "pt=0 px=- py=- pz=- ax=XZ sx=10,100,1000 sz=10,100 jx=0 jz=0";
     b.state();

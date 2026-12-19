@@ -119,6 +119,13 @@ def icons():
     def up(d, s): poly(d, s, [(14, 15), (21, 25), (7, 25)])
     def down(d, s): poly(d, s, [(7, 15), (21, 15), (14, 25)])
     def dot(d, s): d.ellipse([9 * s, 13 * s, 17 * s, 21 * s], fill=255)
+    def power(d, s, off=False):
+        # Main board power: an open ring with a bar through the gap; struck through when off.
+        d.arc([4 * s, 5 * s, 24 * s, 25 * s], -55, 235, fill=255, width=int(3 * s))
+        rect(d, s, 12.5, 1, 15.5, 14)
+        if off:
+            d.line([(3 * s, 3 * s), (25 * s, 26 * s)], fill=0, width=int(7 * s))
+            d.line([(3 * s, 3 * s), (25 * s, 26 * s)], fill=255, width=int(3 * s))
     def chevron(d, s, right=True):
         a, b = (9, 19) if right else (19, 9)
         d.line([(a * s, 6 * s), (b * s, 14 * s), (a * s, 22 * s)], fill=255, width=int(3 * s), joint="curve")
@@ -130,6 +137,7 @@ def icons():
         "x": lambda d, s: monitor(d, s, "x"),
         "w": lambda d, s: monitor(d, s, "!"),
         "q": lambda d, s: monitor(d, s, "?"),
+        "e": power, "g": lambda d, s: power(d, s, True),
     }
 
 

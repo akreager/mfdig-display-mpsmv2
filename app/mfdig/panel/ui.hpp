@@ -82,6 +82,7 @@ private:
     void click(std::uint32_t now);
     void activate(const Row& r, std::uint32_t now);
     void request(Act a, std::uint32_t now, char axis = 0, std::int32_t distance = 0);
+    void jog(int sign, std::uint32_t now);
     void stop(std::uint32_t now);
     void say(std::uint32_t now, Ink ink, std::uint8_t priority, std::uint32_t ms, const char* a,
              const char* b = nullptr, const char* c = nullptr);
