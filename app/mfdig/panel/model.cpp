@@ -85,6 +85,7 @@ const Pair reasons[] = {
     {"helper", "Host helper not verified"},
     {"agent", "No agent"},
     {"limit", "At travel limit"},
+    {"dir", "Direction unavailable"},
 };
 const Pair faultTitles[] = {
     {"temp", "Over temperature"},

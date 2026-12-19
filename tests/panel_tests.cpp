@@ -588,8 +588,11 @@ void linkTests() {
     acknowledgements();
 }
 
+void uiTests();
+
 int main() {
     linkTests();
+    uiTests();
     std::printf("panel checks: %d, failures: %d\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -402,7 +402,7 @@ void Link::frame(const Frame& f, std::uint32_t now) {
     if (f.is("MET")) return metricFrame(f, now);
     if (f.is("HIS")) return historyFrame(f);
     if (f.is("MSG") || f.is("DS") || f.is("PEND")) return pageFrame(f);
-    if (f.is("ASK") || f.is("ASL")) return askFrame(f);
+    if (f.is("ASK") || f.is("ASL")) return askFrame(f, now);
     if (f.is("RES")) return resultFrame(f);
     ++counters_.ignored;
 }
@@ -679,7 +679,7 @@ void Link::pageFrame(const Frame& f) {
     ++pageStaged_.count;
 }
 
-void Link::askFrame(const Frame& f) {
+void Link::askFrame(const Frame& f, std::uint32_t now) {
     if (f.is("ASK")) {
         std::uint32_t ref = 0, key = 0, ttl = 0, n = 0;
         char action[8];
@@ -723,6 +723,7 @@ void Link::askFrame(const Frame& f) {
     if (ask_.key && !ask_.complete && ask_.have == ask_.lines) {
         ask_.complete = true;
         ask_.open = true;
+        ask_.received = now;  // the time to live runs from the complete prompt
         resolve(request_, Outcome::Asked, "", "", Event::AskReady);
     }
 }

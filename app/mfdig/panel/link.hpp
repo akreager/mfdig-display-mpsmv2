@@ -116,7 +116,7 @@ private:
     void metricFrame(const Frame& f, std::uint32_t now);
     void historyFrame(const Frame& f);
     void pageFrame(const Frame& f);
-    void askFrame(const Frame& f);
+    void askFrame(const Frame& f, std::uint32_t now);
     void resultFrame(const Frame& f);
     void lose(std::uint32_t now);
     void emit(Event e);
