@@ -59,7 +59,7 @@ enum class RowKind : std::uint8_t { Info, Action, Submenu, Toggle };
 struct RowView {
     char icon;       // icon glyph in the label column, 0 for none
     Ink iconInk;
-    char label[40];
+    char label[MessageLen + 1];
     char value[JobLen + 24];
     Ink labelInk, valueInk;
     RowKind kind;
@@ -81,7 +81,7 @@ struct AlertView {
     char job[FaultTextLen + 1];
     char instruction[ReasonLen + 24];
     Ink instructionInk;
-    char counter[12];
+    char counter[40];
 };
 
 struct DialogView {

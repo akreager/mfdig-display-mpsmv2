@@ -20,7 +20,7 @@ struct Row {
     RowKind kind = RowKind::Info;
     char icon = 0;
     Ink iconInk = Ink::Ink;
-    char label[40] = {};
+    char label[MessageLen + 1] = {};
     char value[JobLen + 24] = {};
     Ink labelInk = Ink::Ink, valueInk = Ink::Secondary;
     Act action = Act::None;

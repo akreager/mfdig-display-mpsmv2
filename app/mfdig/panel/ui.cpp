@@ -166,9 +166,7 @@ void info(Rows& w, const char* label, const char* value, Ink valueInk = Ink::Sec
 Row* submenu(Rows& w, const char* label, Screen next, std::int32_t arg = 0) {
     Row* r = w.add();
     if (r) {
-        r->kind = RowKind::Submenu;
-        r->icon = 'r';
-        r->iconInk = Ink::Secondary;
+        r->kind = RowKind::Submenu;  // the renderer draws the chevron on the right
         copyText(r->label, label);
         r->next = next;
         r->arg = arg;
@@ -983,6 +981,7 @@ void Ui::openDialog(std::uint32_t now) {
     focus_ = 0;  // Cancel
     editing_ = false;
     valid_ = false;
+    if (notice_.priority <= 1) notice_.set = false;  // the prompt is the reply
 }
 
 void Ui::closeDialog(std::uint32_t now, const char* why) {
@@ -1297,7 +1296,7 @@ void Ui::buildDashboard(View& v, std::uint32_t now) const {
         q.s("Background queue ");
         if (s.queue >= 0) q.u(std::uint32_t(s.queue));
         else q.s(MFDIG_EMDASH);
-        jr.ink = Ink::Ink;
+        jr.ink = Ink::Secondary;
     }
     buildTiles(v, now, fault);
 }
