@@ -1453,4 +1453,19 @@ void Ui::build(View& v, std::uint32_t now) const {
     }
     buildButtons(v, now);
 }
+
+bool splashing(const Link& link, std::uint32_t sinceBoot, bool touched) {
+    return !touched && !link.hasState() && !link.mismatch() && sinceBoot < SplashMs;
+}
+
+void buildSplash(View& v, const Link& link) {
+    std::memset(&v, 0, sizeof(v));
+    v.body = Body::Splash;
+    Out(v.splash.title).s("MICROFICHE DIGITIZER");
+    Out(v.splash.subtitle).s("Select Mini V2 operator panel");
+    Out f(v.splash.footer);
+    f.s("Firmware ").s(link.firmware()).s(" " MFDIG_DOT " protocol ").u(ProtocolMajor).s(" " MFDIG_DOT " panel boot ");
+    f.hex8(link.panelBoot());
+}
 }  // namespace mfdig::panel
+

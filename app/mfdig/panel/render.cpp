@@ -243,6 +243,21 @@ void dialogBody(Builder& b, const DialogView& d) {
     if (d.note[0]) b.left(d.note, Face::R22, 26, 374, 801, inkColor(d.noteInk));
 }
 
+// Large mark, name and the identity of the running image, centred in the safe area.
+void splash(Builder& b, const SplashView& s) {
+    constexpr int cell = 40, size = 3 * cell + 2 * (cell / 4), centre = (int(SafeLeft) + int(SafeRight)) / 2;
+    if (Item* it = b.add(ItemKind::Logo, centre - size / 2, 92, centre - size / 2 + size, 92 + size, color::Accent))
+        it->extra = cell;
+    const auto centred = [&](const char* text, Face face, int baseline, std::uint16_t c) {
+        const Fit f = fitEnd(text, face, int(SafeRight - SafeLeft));
+        b.text(text, f, face, centre - f.width / 2, baseline, c);
+    };
+    centred(s.title, Face::B40, 306, color::Ink);
+    centred(s.subtitle, Face::R22, 346, color::Secondary);
+    b.fill(centre - 60, 372, centre + 60, 375, color::Accent);
+    centred(s.footer, Face::R18, 446, color::Secondary);
+}
+
 void buttons(Builder& b, const ButtonView* buttons) {
     for (unsigned i = 0; i < 3; ++i) {
         const ButtonView& k = buttons[i];
@@ -264,13 +279,15 @@ void buttons(Builder& b, const ButtonView* buttons) {
     }
 }
 
+// Three by three squares, the top-right one in ink. extra is the square size (0: header size).
 void drawLogo(const Item& it, unsigned y, std::uint16_t* row) {
+    const int cell = it.extra ? it.extra : 9, pitch = cell + cell / 4;
     const int dy = int(y) - it.y0;
-    if (dy % 11 >= 9) return;
-    const int r = dy / 11;
+    if (dy % pitch >= cell) return;
+    const int r = dy / pitch;
     for (int c = 0; c < 3; ++c) {
         const std::uint16_t colour = r == 0 && c == 2 ? color::Ink : it.color;
-        for (int x = 0; x < 9; ++x) row[it.x0 + c * 11 + x] = colour;
+        for (int x = 0; x < cell; ++x) row[it.x0 + c * pitch + x] = colour;
     }
 }
 
@@ -332,6 +349,10 @@ std::uint16_t inkColor(Ink ink) {
 
 void layout(const View& v, Layout& out) {
     Builder b(out);
+    if (v.body == Body::Splash) {
+        splash(b, v.splash);
+        return;
+    }
     header(b, v.header);
     switch (v.body) {
         case Body::Dashboard:
@@ -342,6 +363,7 @@ void layout(const View& v, Layout& out) {
         case Body::List: listBody(b, v.list); break;
         case Body::Alert: alertBody(b, v.alert); break;
         case Body::Dialog: dialogBody(b, v.dialog); break;
+        case Body::Splash: break;
     }
     buttons(b, v.buttons);
 }
@@ -393,6 +415,9 @@ bool Renderer::paint(Sink& sink, const View& desired) {
                 band_[1] = band_[2] = band_[3] = !same;
             }
             band_[4] = std::memcmp(previous_.buttons, target_.buttons, sizeof(target_.buttons)) != 0;
+            // The splash spans every band.
+            if (previous_.body == Body::Splash || target_.body == Body::Splash)
+                for (bool& b : band_) b = previous_.body != target_.body || std::memcmp(&previous_.splash, &target_.splash, sizeof(SplashView)) != 0;
         }
         y_ = 0;
         active_ = true;

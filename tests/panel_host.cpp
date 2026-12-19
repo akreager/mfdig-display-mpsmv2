@@ -55,6 +55,8 @@ struct Panel {
     std::string received, sent;
     bool live = true, metrics = true;
     std::uint32_t stateAt = 0, metAt = 0;
+    std::uint32_t bootAt = 0;  // the panel's millis() origin; scenarios start long after boot
+    bool touched = false;
     std::vector<std::string> truncated;
     std::function<void(Panel&, const std::string&)> responder;
 
@@ -156,7 +158,8 @@ struct Panel {
     }
 
     void render() {
-        ui.build(view, now);
+        if (splashing(link, now - bootAt, touched)) buildSplash(view, link);
+        else ui.build(view, now);
         unsigned calls = 0;
         while (!renderer.paint(glass, view)) CHECK(++calls < 4 * Height);
     }
@@ -338,11 +341,22 @@ void standardResponder(Panel& p, const std::string& line) {
 }
 
 void scenarios(std::vector<std::pair<std::string, Scenario>>& list) {
-    list.push_back({"01-connecting", [](Panel& p) {
+    list.push_back({"00-splash", [](Panel& p) {
+        p.bootAt = p.now;
         p.live = false;
         p.link.poll(p.now);
         p.collect();
-        p.tick(1500);
+        p.tick(500);
+    }});
+    list.push_back({"01-connecting", [](Panel& p) {
+        // Painted over the splash once it times out, so the transition is checked too.
+        p.bootAt = p.now;
+        p.live = false;
+        p.link.poll(p.now);
+        p.collect();
+        p.render();
+        CHECK(p.view.body == Body::Splash);
+        p.tick(SplashMs + 500);
     }});
     list.push_back({"02-idle-queue-0", [](Panel& p) {
         idleState(p, "ready", "\"Bed at rest ^d Load presents the bed\"", "0");

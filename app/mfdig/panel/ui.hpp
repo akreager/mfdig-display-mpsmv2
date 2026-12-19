@@ -9,6 +9,7 @@ namespace mfdig::panel {
 constexpr std::uint32_t HoldStopMs = 800;  // continuous press from any screen issues Stop once
 constexpr std::uint32_t ArmDelayMs = 250;  // a press must start after its target settled
 constexpr std::uint32_t NoticeMs = 4000, StopNoticeMs = 15000;
+constexpr std::uint32_t SplashMs = 2500;  // longest boot splash; ends early on input or state
 
 enum class Screen : std::uint8_t {
     Dashboard, Alert, Confirm, Menu, Movement, Jog, Machine, Job, Datasets, Messages, System, Pi, Panel,
@@ -127,4 +128,7 @@ private:
     PageKind pageKind_ = PageKind::None;
     std::uint16_t pageOffset_ = 0;
 };
+// The boot splash never hides supervisor state, a version mismatch or the operator's first input.
+bool splashing(const Link& link, std::uint32_t sinceBoot, bool touched);
+void buildSplash(View& v, const Link& link);
 }  // namespace mfdig::panel

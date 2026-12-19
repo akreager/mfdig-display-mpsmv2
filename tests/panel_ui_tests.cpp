@@ -388,6 +388,23 @@ void powerRefusals() {
     CHECK(b.link.state() == LinkState::Linked && b.ui.screen() != Screen::Confirm);
 }
 
+// The boot splash ends on time, on the first input, on supervisor state or on a version mismatch.
+void bootSplash() {
+    Link fresh{0x0000BEEF, "test"};
+    CHECK(splashing(fresh, 0, false) && splashing(fresh, SplashMs - 1, false));
+    CHECK(!splashing(fresh, SplashMs, false) && !splashing(fresh, 10, true));
+    View v;
+    buildSplash(v, fresh);
+    CHECK(v.body == Body::Splash && has(v.splash.footer, "test") && has(v.splash.footer, "0000BEEF"));
+    Bench b;  // bound and holding state
+    CHECK(!splashing(b.link, 0, false));
+    Link old{0x0000BEEF, "test"};
+    Pi pi;
+    feed(old, pi.line("HELLO pv=1 pm=0 pb=0000BEEF ep=00000001 hb=0 hn=pi bv=1"), 10);
+    old.poll(10);
+    CHECK(old.mismatch() && !splashing(old, 10, false));
+}
+
 void alerts() {
     Bench b;
     b.select(2);  // Menu
@@ -604,4 +621,5 @@ void uiTests() {
     jogging();
     dashboards();
     powerRefusals();
+    bootSplash();
 }

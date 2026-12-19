@@ -6,7 +6,7 @@
 namespace mfdig::panel {
 
 enum class Ink : std::uint8_t { Ink, Secondary, Accent, Warning, Fault, Disabled };
-enum class Body : std::uint8_t { Dashboard, Alert, List, Dialog };
+enum class Body : std::uint8_t { Dashboard, Alert, List, Dialog, Splash };
 
 struct HeaderView {
     char host[HostLen + 1];
@@ -93,6 +93,13 @@ struct DialogView {
     Ink noteInk;
 };
 
+// Boot splash: no header, no buttons. Identifies the running image.
+struct SplashView {
+    char title[24];
+    char subtitle[40];
+    char footer[80];
+};
+
 enum class ButtonStyle : std::uint8_t { Normal, Disabled, Stop };
 struct ButtonView {
     char label[24];
@@ -110,6 +117,7 @@ struct View {
     ListView list;
     AlertView alert;
     DialogView dialog;
+    SplashView splash;
     ButtonView buttons[3];
 };
 }  // namespace mfdig::panel
