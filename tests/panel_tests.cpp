@@ -3,6 +3,7 @@
 #include "mfdig/panel/link.hpp"
 #include "panel_support.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -570,6 +571,225 @@ void acknowledgements() {
     link.poll(3200);
     CHECK(!has(drain(link), "ACK "));
 }
+
+// Lines split anywhere and spread over time assemble exactly as a whole stream;
+// noise and a lost newline cost only the line they touch.
+void fragmentation() {
+    Pi pi;
+    SnapshotScript s;
+    s.faults = {"id=5 k=temp c=TH0_HIGH t=142300 ak=0 a=\"Box 52.3 ^oC\""};
+    const std::string stream = pi.hello(0x00000042, 0xE0000001, 0xB0000001) + s.render(pi, 3) +
+                               HostScript().render(pi, 1) +
+                               pi.line("MET b=100 th=412 sp=450 cpu=12 ram=40 sf=9000 st=64000") +
+                               pi.line("HIS b=97 s=c v=10,11,12");
+    Link whole(0x00000042, "t");
+    whole.poll(0);
+    drain(whole);
+    feed(whole, stream, 10);
+    CHECK(whole.state() == LinkState::Linked && whole.hostFresh(10) && whole.metrics().any);
+    for (std::uint32_t seed : {1u, 7u, 1234u}) {
+        Link split(0x00000042, "t");
+        split.poll(0);
+        drain(split);
+        std::uint32_t now = 10, x = seed;
+        for (std::size_t i = 0; i < stream.size();) {
+            x = x * 1103515245u + 12345u;
+            const std::size_t n = std::min<std::size_t>(1 + (x >> 16) % 23, stream.size() - i);
+            feed(split, stream.substr(i, n), now);
+            i += n;
+            now += 5;
+            split.poll(now);
+            drain(split);
+        }
+        CHECK(split.state() == LinkState::Linked && split.snapshot().rev == 3 && split.hostFresh(now));
+        CHECK(split.counters().frames == whole.counters().frames && split.counters().badCrc == 0 &&
+              split.counters().malformed == 0 && split.counters().rejected == 0);
+        CHECK(split.snapshot().faultCount == 1 && std::string(split.snapshot().faults[0].detail) == "Box 52.3 \xB0" "C");
+        CHECK(split.history().at(Cpu, 99) == 12 && split.metrics().cpu == 12 && split.host().rev == 1);
+    }
+    // Noise ahead of a frame spoils that frame only; the group it belonged to is refused whole.
+    Link noisy(0x00000042, "t");
+    Pi p2;
+    linkUp(noisy, p2, 0);
+    feed(noisy, "\x01\x02 line noise", 10);
+    feed(noisy, s.render(p2, 4), 20);
+    const Counters& c = noisy.counters();
+    CHECK(!noisy.hasState() && c.badCrc + c.malformed + c.overlong == 1 && c.rejected == 1);
+    feed(noisy, s.render(p2, 5), 30);
+    CHECK(noisy.hasState() && noisy.snapshot().rev == 5);
+    // A lost newline joins two lines; both are lost and the next one resynchronizes.
+    std::string cut = p2.line("MET b=200 th=400 sp=- cpu=1 ram=1 sf=- st=-");
+    cut.pop_back();
+    feed(noisy, cut + p2.line("MET b=201 th=401 sp=- cpu=2 ram=2 sf=- st=-"), 40);
+    CHECK(!noisy.metrics().any);
+    feed(noisy, p2.line("MET b=202 th=402 sp=- cpu=3 ram=3 sf=- st=-"), 50);
+    CHECK(noisy.metrics().any && noisy.metrics().cpu == 3);
+    // Carriage returns are not line endings.
+    std::string crlf = p2.line("MET b=203 th=403 sp=- cpu=4 ram=4 sf=- st=-");
+    crlf.insert(crlf.size() - 1, "\r");
+    feed(noisy, crlf, 60);
+    CHECK(noisy.metrics().cpu == 3);
+    CHECK(noisy.counters().gaps >= 1);  // lost lines show as sequence gaps
+}
+
+// 115200 8N1 carries 11520 bytes/s. Steady supervisor traffic uses a small share,
+// a backfill burst at full line rate keeps the link fresh, a transmitter that is
+// not drained stays bounded, and Stop still goes out first.
+void uartLoad() {
+    constexpr double LineRate = 115200.0 / 10.0;
+    Pi pi;
+    SnapshotScript s;
+    const double state = double(s.render(pi, 1).size());
+    const double host = double(HostScript().render(pi, 1).size());
+    const double met = double(pi.line("MET b=100 th=412 sp=450 cpu=12 ram=40 sf=9000 st=64000").size());
+    const double steady = state + (host + met) / 5.0;  // state each second, host and metrics each 5 s
+    CHECK(steady < 0.10 * LineRate);
+    const double worst = double(MaxLine) * (6 + MaxFaults + 1) + double(MaxLine) * (5 + 1) / 5.0;
+    CHECK(worst < 0.25 * LineRate);
+    std::printf("uart load: steady %.0f B/s (%.1f%%), worst state %.0f B/s (%.1f%%) of %.0f B/s\n", steady,
+                100.0 * steady / LineRate, worst, 100.0 * worst / LineRate, LineRate);
+
+    // Full 15-minute backfill of four series at line rate with a state refresh each second.
+    Link link(0x00000042, "t");
+    linkUp(link, pi, 0);
+    feed(link, s.render(pi, 1), 0);
+    feed(link, pi.line("MET b=5000 th=412 sp=450 cpu=12 ram=40 sf=9000 st=64000"), 0);
+    std::vector<std::string> lines;
+    for (const char* series : {"t", "c", "r", "f"})
+        for (unsigned first = 0; first < HistoryLength; first += 30) {
+            std::string v;
+            for (unsigned k = 0; k < 30 && first + k < HistoryLength; ++k) v += (k ? "," : "") + std::to_string(40 + k);  // valid for every series
+            lines.push_back(pi.line("HIS b=" + std::to_string(5000 - HistoryLength + 1 + first) + " s=" + series + " v=" + v));
+        }
+    double t = 0;
+    std::uint32_t stateAt = 0, rev = 1;
+    std::size_t bytes = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        for (char ch : lines[i]) {
+            link.receive(ch, std::uint32_t(t));
+            t += 1000.0 / LineRate;
+        }
+        bytes += lines[i].size();
+        if (std::uint32_t(t) - stateAt >= 1000) {
+            stateAt = std::uint32_t(t);
+            const std::string group = s.render(pi, ++rev);
+            for (char ch : group) {
+                link.receive(ch, std::uint32_t(t));
+                t += 1000.0 / LineRate;
+            }
+        }
+        link.poll(std::uint32_t(t));
+        drain(link);
+    }
+    CHECK(link.stateFresh(std::uint32_t(t)) && link.counters().rejected == 0 && link.counters().badCrc == 0);
+    unsigned filled = 0;
+    for (unsigned series = 0; series < SeriesCount; ++series)
+        for (std::uint32_t b = 5000 - HistoryLength + 1; b < 5000; ++b) filled += link.history().at(series, b) != Gap;
+    CHECK(filled == SeriesCount * (HistoryLength - 1));
+    std::printf("uart load: backfill %zu bytes in %.0f ms at line rate\n", bytes, t);
+
+    // An undrained transmitter: the queue holds six frames, later heartbeats are
+    // dropped and counted, presses are refused locally, and Stop still leads.
+    Link stalled(0x00000043, "t");
+    Pi p2;
+    linkUp(stalled, p2, 0);
+    std::uint32_t now = 0;
+    for (std::uint32_t r = 1; r <= 10; ++r) {
+        now += 1000;
+        feed(stalled, s.render(p2, r), now);
+        stalled.poll(now);
+    }
+    CHECK(stalled.counters().txDropped >= 3 && stalled.state() == LinkState::Linked);
+    CHECK(stalled.press(Act::Load, now) == 0 && !stalled.request().active);
+    CHECK(stalled.stop(now) != 0);
+    const auto out = split(drain(stalled));
+    CHECK(out.size() == 7 && has(out[0], " a=stop ") && has(out[1], "HB "));
+}
+
+// A Pi restart (new epoch and host boot) drops state, prompts and history and never
+// completes an outstanding press; a restarted panel ignores the old binding.
+void restarts() {
+    Link link(0x00000042, "t");
+    Pi pi;
+    linkUp(link, pi, 1000);
+    SnapshotScript s;
+    feed(link, s.render(pi, 9), 1000);
+    feed(link, pi.line("MET b=100 th=412 sp=450 cpu=12 ram=40 sf=9000 st=64000"), 1000);
+    drain(link);
+    const std::uint16_t id = link.press(Act::Reboot, 1100);
+    drain(link);
+    feed(link, pi.line("ASK ref=" + std::to_string(id) + " k=77 a=rbt ttl=20 n=1 q=\"Reboot?\""), 1200);
+    feed(link, pi.line("ASL k=77 i=1 lv=w x=\"The panel will lose contact with the Pi.\""), 1200);
+    CHECK(link.ask().open && !link.request().active);
+    // The answer goes out, then the Pi restarts before replying.
+    CHECK(link.answer(true, 1300) && link.request().active);
+    drain(link);
+    events(link);
+    Pi fresh;  // its sequence starts over
+    feed(link, fresh.hello(0x00000042, 0xE0000002, 0xB0000002), 1500);
+    CHECK(link.state() == LinkState::Syncing && !link.hasState() && !link.ask().open);
+    CHECK(!link.metrics().any && !link.history().any && saw(events(link), Event::Epoch));
+    feed(link, s.render(fresh, 1), 1600);  // revisions restart with the session
+    CHECK(link.hasState() && link.snapshot().rev == 1);
+    link.poll(3299);
+    CHECK(link.request().active);
+    link.poll(3300);
+    CHECK(!link.request().active && link.request().outcome == Outcome::NoReply);
+    // A reply for that press from the old session arrives late: ignored.
+    feed(link, fresh.line("RES ref=" + std::to_string(link.request().id) + " r=ok"), 3400);
+    CHECK(link.request().outcome == Outcome::NoReply);
+
+    // A restarted panel announces a new boot; the Pi's HELLO for the old boot binds nothing.
+    Link restarted(0x00000043, "t");
+    restarted.poll(5000);
+    CHECK(has(drain(restarted), " pb=00000043 "));
+    feed(restarted, fresh.hello(0x00000042, 0xE0000002, 0xB0000002), 5010);
+    feed(restarted, s.render(fresh, 2), 5020);
+    CHECK(restarted.state() == LinkState::Hello && !restarted.hasState());
+    feed(restarted, fresh.hello(0x00000043, 0xE0000003, 0xB0000002), 5030);
+    feed(restarted, s.render(fresh, 3), 5040);
+    CHECK(restarted.state() == LinkState::Linked && restarted.snapshot().rev == 3);
+}
+
+// Repeated or conflicting replies change nothing twice.
+void duplicates() {
+    Link link(0x00000042, "t");
+    Pi pi;
+    linkUp(link, pi, 1000);
+    SnapshotScript s;
+    feed(link, s.render(pi, 5), 1000);
+    drain(link);
+    const std::uint16_t id = link.press(Act::Load, 1100);
+    drain(link);
+    const std::string reply = pi.line("RES ref=" + std::to_string(id) + " r=ok");
+    feed(link, reply, 1200);
+    CHECK(link.request().outcome == Outcome::Ok && saw(events(link), Event::Outcome));
+    const std::uint32_t ignored = link.counters().ignored;
+    feed(link, reply, 1210);                                                          // the same frame again
+    feed(link, pi.line("RES ref=" + std::to_string(id) + " r=err c=job"), 1220);    // a conflicting late reply
+    CHECK(link.request().outcome == Outcome::Ok && link.counters().ignored == ignored + 2);
+    CHECK(!saw(events(link), Event::Outcome));
+    // A repeated state group with the same revision only refreshes; an older one is refused.
+    feed(link, s.render(pi, 5), 2900);
+    CHECK(link.snapshot().rev == 5 && link.stateFresh(5800));
+    const std::uint32_t rejected = link.counters().rejected;
+    feed(link, s.render(pi, 4), 3000);
+    CHECK(link.snapshot().rev == 5 && link.counters().rejected == rejected + 1);
+    // A repeated ASK or ASL for a prompt already complete is ignored.
+    const std::uint16_t rb = link.press(Act::Reboot, 3100);
+    const std::string head = pi.line("ASK ref=" + std::to_string(rb) + " k=9 a=rbt ttl=20 n=1 q=\"Reboot?\"");
+    const std::string line = pi.line("ASL k=9 i=1 lv=n x=\"No active job\"");
+    feed(link, head + line, 3200);
+    CHECK(link.ask().open && link.ask().have == 1);
+    const std::uint32_t before = link.counters().ignored;
+    feed(link, head + line, 3210);
+    CHECK(link.ask().open && link.ask().have == 1 && link.counters().ignored == before + 2);
+    // A duplicate Stop reply after the first is ignored too.
+    const std::uint16_t stop = link.stop(3300);
+    const std::string stopReply = pi.line("RES ref=" + std::to_string(stop) + " r=ok");
+    feed(link, stopReply + stopReply, 3400);
+    CHECK(link.stopRequest().outcome == Outcome::Ok && link.counters().ignored == before + 3);
+}
 }  // namespace
 
 void linkTests() {
@@ -586,6 +806,10 @@ void linkTests() {
     hostGroup();
     pages();
     acknowledgements();
+    fragmentation();
+    uartLoad();
+    restarts();
+    duplicates();
 }
 
 void uiTests();

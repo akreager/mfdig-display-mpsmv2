@@ -339,6 +339,55 @@ void confirmations() {
     CHECK(std::string(lost.status.title) == "PI REBOOTING" && lost.header.dim);
 }
 
+// The supervisor refuses unsafe power actions (here a mock host). The panel shows the
+// reason, never retransmits, and a Pi restart closes an open prompt without answering it.
+void powerRefusals() {
+    Bench b;
+    b.s.st = "ph=capturing pct=37 rs=- net=srv uv=0 clk=1424 ag=1 ld=1A pa=-";
+    b.s.jb = "id=\"scan-0042\" el=400 eta=1530 dn=37 tt=100 q=0";
+    b.s.ac1 = "ctx=pause ce=1 home=job load=job unload=job clear=job ret=job jog=job";
+    b.s.ac2 = "ron=job rof=job pre=job lof=job abt=1 rbt=job sdn=job";
+    b.state();
+    navigateToPower(b);
+    const int before = b.count("PR ");
+    b.select(1);  // Reboot Pi, not permitted during a job: explained, nothing sent
+    CHECK(b.count("PR ") == before && has(b.notice(), "Job active"));
+    // Permitted in the snapshot but refused when asked: a job arrived meanwhile.
+    b.s.ac2 = "ron=0 rof=1 pre=1 lof=0 abt=nojob rbt=1 sdn=1";
+    b.state();
+    b.tick(300);
+    b.select(2);  // Shut down Pi
+    CHECK(b.count(" a=sdn ") == 1);
+    b.send("RES ref=" + b.id(b.last(" a=sdn ")) + " r=err c=job x=\"Job scan-0043 accepted\"");
+    CHECK(b.ui.screen() == Screen::Power && has(b.notice(), "Shut down Pi refused") &&
+          has(b.notice(), "Job scan-0043 accepted"));
+    // Refused after confirmation: the prompt is gone and nothing else happens.
+    b.tick(300);
+    b.select(1);
+    ask(b, "B1");
+    b.focus(2);
+    b.tick(300);
+    b.click();  // Confirm
+    CHECK(b.count(" k=000000B1 y=1 ") == 1);
+    b.send("RES ref=" + b.id(b.last(" k=000000B1 y=1 ")) + " r=err c=helper");
+    CHECK(b.ui.screen() == Screen::Power && has(b.notice(), "Reboot Pi refused"));
+    b.wait(3000);
+    CHECK(b.count(" a=rbt ") == 1 && b.count(" a=sdn ") == 1 && b.count(" y=1 ") == 1);
+    // A Pi restart while a prompt is open closes it without answering into the new session.
+    b.tick(300);
+    b.select(1);
+    ask(b, "B2");
+    CHECK(b.ui.screen() == Screen::Confirm);
+    Pi fresh;
+    feed(b.link, fresh.hello(0x0000BEEF, 0xE0000002, 0xB0000002), b.now);
+    b.pi = fresh;
+    b.tick(10);
+    CHECK(b.ui.screen() != Screen::Confirm && b.count(" k=000000B2 ") == 0);
+    b.state();
+    b.tick(300);
+    CHECK(b.link.state() == LinkState::Linked && b.ui.screen() != Screen::Confirm);
+}
+
 void alerts() {
     Bench b;
     b.select(2);  // Menu
@@ -554,4 +603,5 @@ void uiTests() {
     stopEverywhere();
     jogging();
     dashboards();
+    powerRefusals();
 }
