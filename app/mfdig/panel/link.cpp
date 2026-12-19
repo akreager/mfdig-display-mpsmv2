@@ -1,5 +1,7 @@
 #include "link.hpp"
 
+#include <cstring>
+
 namespace mfdig::panel {
 namespace {
 enum : std::uint8_t { ST = 1, JB = 2, AC1 = 4, AC2 = 8, MV = 16, MC = 32, StateRequired = 63 };
@@ -394,6 +396,7 @@ void Link::receive(char byte, std::uint32_t now) {
 
 void Link::frame(const Frame& f, std::uint32_t now) {
     if (f.is("HELLO")) return hello(f, now);
+    if (f.is("LDR")) return loaderFrame(f);  // needs no session: the loader tool runs without a supervisor
     if (state_ == LinkState::Hello) { ++counters_.ignored; return; }
     if (f.is("ST") || f.is("JB") || f.is("AC1") || f.is("AC2") || f.is("MV") || f.is("MC") ||
         f.is("FL") || f.is("END"))
@@ -405,6 +408,37 @@ void Link::frame(const Frame& f, std::uint32_t now) {
     if (f.is("ASK") || f.is("ASL")) return askFrame(f, now);
     if (f.is("RES")) return resultFrame(f);
     ++counters_.ignored;
+}
+
+// Loader-test branch only. "LDR seq pb=<this boot> k=FLASH" asks the panel to
+// reboot into the ESP8266 ROM serial loader. The panel answers
+// "LDR seq pb=... r=ok" or "r=err e=<pb|key|busy>" and, after ok, stops normal
+// work. It refuses while supervisor state shows motion, a job or a pending
+// dispatch. The supervisor stays authoritative; this guard is advisory.
+bool Link::loaderAllowed() const {
+    if (!hasState_) return true;
+    switch (committed_.phase) {
+        case Phase::NoAgent: case Phase::NotHomed: case Phase::Ready:
+        case Phase::Offline: case Phase::Complete: case Phase::Unloaded: case Phase::Stopped:
+        case Phase::Incomplete: case Phase::Fault:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void Link::loaderFrame(const Frame& f) {
+    if (loader_) return;  // already answered; the reboot is pending
+    std::uint32_t pb = 0;
+    char key[8];
+    if (!ok(readHex(f, "pb", pb)) || !ok(readToken(f, "k", key, sizeof(key)))) { ++counters_.rejected; return; }
+    const char* error = pb != panelBoot_ ? "pb" : std::strcmp(key, "FLASH") ? "key" : !loaderAllowed() ? "busy" : nullptr;
+    Writer w;
+    beginWriter(w, "LDR");
+    w.hex("pb", panelBoot_);
+    w.token("r", error ? "err" : "ok");
+    if (error) w.token("e", error);
+    if (send(w, true) && !error) loader_ = true;
 }
 
 void Link::hello(const Frame& f, std::uint32_t now) {

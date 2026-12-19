@@ -792,6 +792,57 @@ void duplicates() {
 }
 }  // namespace
 
+// Loader-test branch: LDR is bound to this boot, keyed, guarded by phase and answered once.
+void loaderRequest() {
+    {
+        Link link(0x0000ABCD, "t");
+        Pi pi;
+        link.poll(0);
+        drain(link);
+        feed(link, pi.line("LDR pb=00001234 k=FLASH"), 10);  // an earlier boot
+        CHECK(drain(link).find("r=err e=pb") != std::string::npos);
+        feed(link, pi.line("LDR pb=0000ABCD k=flash"), 20);
+        CHECK(drain(link).find("r=err e=key") != std::string::npos);
+        feed(link, pi.line("LDR pb=0000ABCD"), 30);
+        CHECK(drain(link).empty());
+        CHECK(link.counters().rejected == 1);
+        CHECK(!link.loaderRequested());
+        feed(link, pi.line("LDR pb=0000ABCD k=FLASH"), 40);  // no session needed
+        const std::string reply = drain(link);
+        CHECK(reply.rfind("LDR ", 0) == 0 && reply.find("pb=0000ABCD r=ok *") != std::string::npos);
+        CHECK(link.loaderRequested());
+        feed(link, pi.line("LDR pb=0000ABCD k=FLASH"), 50);
+        CHECK(drain(link).empty());  // answered once
+    }
+    {
+        Link link(0x00000077, "t");
+        Pi pi;
+        linkUp(link, pi, 0);
+        SnapshotScript s;
+        std::uint32_t rev = 0;
+        for (const char* phase : {"capturing", "waiting", "homing", "paused", "x-new"}) {  // unknown refuses too
+            s.st = std::string("ph=") + phase + " pct=40 rs=- net=srv uv=0 clk=1423 ag=1 ld=- pa=-";
+            feed(link, s.render(pi, ++rev), 100);
+            link.poll(100);
+            drain(link);
+            feed(link, pi.line("LDR pb=00000077 k=FLASH"), 110);
+            CHECK(drain(link).find("r=err e=busy") != std::string::npos);
+            CHECK(!link.loaderRequested());
+            s.st = "ph=ready pct=- rs=- net=srv uv=0 clk=1423 ag=1 ld=- pa=-";
+            feed(link, s.render(pi, ++rev), 120);  // back to idle between phases
+            link.poll(120);
+            drain(link);
+        }
+        s.st = "ph=ready pct=- rs=- net=srv uv=0 clk=1423 ag=1 ld=- pa=-";
+        feed(link, s.render(pi, ++rev), 200);
+        link.poll(200);
+        drain(link);
+        feed(link, pi.line("LDR pb=00000077 k=FLASH"), 210);
+        CHECK(drain(link).find("r=ok") != std::string::npos);
+        CHECK(link.loaderRequested());
+    }
+}
+
 void linkTests() {
     wireBasics();
     readerLimits();
@@ -810,6 +861,7 @@ void linkTests() {
     uartLoad();
     restarts();
     duplicates();
+    loaderRequest();
 }
 
 void uiTests();

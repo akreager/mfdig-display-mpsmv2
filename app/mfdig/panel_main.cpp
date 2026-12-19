@@ -1,6 +1,8 @@
 // HW1.5 operator panel firmware: the protocol 2 link, the shared input policy and
 // the native renderer on the Select Mini V2 board. No printer application, updater,
-// Wi-Fi or credentials. The panel renders supervisor state and sends operator
+// Wi-Fi or credentials. This loader-test branch adds one thing: an accepted LDR frame
+// reboots the panel into the ESP8266 ROM serial loader, so the Pi can flash it
+// without a knob hold or EN cycle. The panel renders supervisor state and sends operator
 // intents; it never decides machine policy or manufactures progress.
 #include <new>
 
@@ -13,7 +15,7 @@ namespace {
 using namespace mfdig::panel;
 
 const char marker[] PROGMEM = "MFDIG_MPSMV2_PANEL_P2_V1";
-constexpr char Firmware[] = "hw15p-0.1.0";  // HELLO fw=, at most 12 characters
+constexpr char Firmware[] = "hw15p-ldr-t1";  // loader-test branch  // HELLO fw=, at most 12 characters
 static_assert(sizeof(Firmware) <= 13, "firmware label");
 constexpr std::uint32_t RebuildMs = 100;  // view rebuild cadence without new input or bytes
 constexpr unsigned RxPerLoop = 256;
@@ -100,6 +102,14 @@ void loop() {
     link.poll(now);
     ui.poll(now);
     drainTx(link);  // Stop leaves first: the queue sends urgent frames at the next boundary
+
+    if (link.loaderRequested()) {
+        if (!link.tx().idle()) return;  // the LDR reply first
+        Serial.flush();
+        display.setEnabled(false);  // a stale screen must not look live while flashing
+        delay(50);
+        ESP.rebootIntoUartDownloadMode();  // the ROM loader autobauds on the host's sync
+    }
 
     if (!display.ready()) return;
     if (!renderer.busy() && (changed || !renderer.hasFrame() || now - lastBuild >= RebuildMs)) {

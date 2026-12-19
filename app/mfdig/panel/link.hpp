@@ -78,6 +78,8 @@ public:
     const char* bridgeVersion() const { return bridge_; }
     const char* firmware() const { return firmware_; }
     const Counters& counters() const { return counters_; }
+    // Loader-test branch only: set once an accepted LDR has been answered.
+    bool loaderRequested() const { return loader_; }
     void setScreen(const char* code) { copyText(screen_, code); }
 
     // Supervisor data (last committed; check freshness before trusting it)
@@ -118,6 +120,8 @@ private:
     void pageFrame(const Frame& f);
     void askFrame(const Frame& f, std::uint32_t now);
     void resultFrame(const Frame& f);
+    void loaderFrame(const Frame& f);
+    bool loaderAllowed() const;
     void lose(std::uint32_t now);
     void emit(Event e);
     std::uint16_t nextId();
@@ -139,7 +143,7 @@ private:
     bool hostBootKnown_ = false, volumeSeen_ = false, volumeKnown_ = false;
     std::uint32_t volume_ = 0;
     std::uint32_t lastHello_ = 0, lastBeat_ = 0, committedAt_ = 0, hostAt_ = 0, syncedAt_ = 0;
-    bool started_ = false;
+    bool started_ = false, loader_ = false;
     char hostname_[HostLen + 1] = {}, bridge_[17] = {}, firmware_[13] = {}, screen_[6] = "dash";
 
     Group stateGroup_, hostGroup_;
