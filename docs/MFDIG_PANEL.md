@@ -99,10 +99,8 @@ panel without a knob hold or EN cycle. It is not the approved panel image.
   - `return`: recovers a panel left in the loader.
 
   It uses the same UART, power and GPIO14 guards as the bench procedure.
-- **Not yet shown on hardware:**
-  - The software return to the application after flashing. Entering the loader
-    by software leaves the power-on boot straps at flash boot, so a software
-    reset should start the application.
-  - Entry itself.
-
-  The first install of this branch still needs the manual knob-and-EN entry.
+- **Bench result, 2026-12-19:**
+  - **Entry works without hands.** `probe` sent `LDR`, the panel answered `r=ok`, and esptool read the flash ID with no knob or EN.
+  - **The return to the application does not.** esptool's stub ignored run-user-code. ROM run-user-code left the stub, but the application never spoke at 115200, 74880 or 177231 baud. esptool's watchdog reset is unsupported on the ESP8266.
+  - **After software entry esptool reports a 40 MHz crystal** instead of 26 MHz: the core's download mode keeps the running chip's clock setup instead of doing a real reset.
+  - Until the return is fixed, each flash ends with a manual EN cycle with the knob released. A stuck panel is safe in the loader, and a normal power-on starts the flashed image.
