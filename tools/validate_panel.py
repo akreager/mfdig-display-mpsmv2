@@ -14,7 +14,7 @@ LIMIT = 491520  # application guard; never raise it
 MARKER = b"MFDIG_MPSMV2_PANEL_P2_V1"
 FOREIGN = (b"MFDIG_MPSMV2_OFFLINE_DEMO_V1", b"MPSM_UI1_FULL_APPLICATION")
 PANEL = ["mfdig/panel/link.cpp", "mfdig/panel/model.cpp", "mfdig/panel/render.cpp",
-         "mfdig/panel/ui.cpp", "mfdig/panel/wire.cpp", "mfdig/panel_main.cpp"]
+         "mfdig/panel/ui.cpp", "mfdig/panel/wire.cpp", "mfdig/panel_main.cpp", "mfdig/panel_rom_loader.cpp"]
 DEMO = ["mfdig/demo.cpp", "mfdig/main.cpp", "mfdig/render.cpp"]
 
 
